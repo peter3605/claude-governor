@@ -49,6 +49,51 @@ config schema 1      the "schema" key in ~/.claude/governor/config.json
 Releases are fixed by a new patch version and never by moving a tag. [0.1.1](#011---2026-10-29)
 is the first example.
 
+## [0.1.10] - 2026-11-29
+
+Protocol and config schema are unchanged (`protocol 1`, `config schema 1`), and no hook is
+added or removed. Upgrading takes the usual step only: rerun the install one-liner, or
+`brew upgrade governor` followed by `$(brew --prefix)/opt/governor/bin/governor install`.
+Open Claude Code sessions do not need restarting.
+
+### Added
+
+- **The budget now sees a throttled Mac.** A fanless Apple Silicon Mac under sustained load
+  slows its performance cores to about half speed within a minute or two. Through all of that,
+  macOS keeps reporting the thermal state as nominal, and CPU use and the run queue look the
+  same as on a cool machine. On an M1 Air that took about 24 minutes, and it never got past
+  `fair`. The governor now reads the performance cores' actual clock speed every second,
+  without `sudo`. When they have been fully busy and below 78% of their top speed for most of
+  a minute, the budget is halved, and it stays down until the clock is back above 84%. On the
+  M1 Air that line is 2500 MHz. A sustained throttle cut the budget 67 seconds into the load,
+  and a real build fan-out never tripped it. An idle core running slowly to save power never
+  counts. `governor status` shows the performance cores' clock as a new `p-cluster` line, and a
+  cut it causes is logged as `cause=clock`. Linux, Intel Macs and any Mac where the reading
+  fails show `unknown`, which never cuts.
+  ([#123](https://github.com/peter3605/claude-governor/pull/123))
+- **`governor calibrate --accept-lower`.** Calibrate now refuses to lower your build budget on
+  a reading that falls well below what it measured on this machine before. A busy machine gives
+  consistently low readings that agree with each other, and three calibrations in the field had
+  lowered the budget that way. If your machine really has become slower, this flag accepts the
+  lower figure, and the refusal message tells you about it.
+  ([#120](https://github.com/peter3605/claude-governor/pull/120))
+
+### Changed
+
+- **`trace.jsonl` records are now version 5.** Each sample gains `p_mhz`, `p_active`, `p_frac`
+  and `p_top_mhz`. They are left out when the clock could not be read, never written as 0.
+  ([#123](https://github.com/peter3605/claude-governor/pull/123))
+
+### Fixed
+
+- **The status line no longer leaves empty `statusline.json.*` files behind.** Claude Code
+  stops a status line that is still running when the next refresh starts. If that happened
+  partway through the status line writing its cache, a 0-byte staging file was left in
+  `~/.claude/governor/`. The status line now finishes the write before it exits. Any staging
+  file left more than a minute ago is swept up on the next write, which also cleans up files
+  stranded by older versions.
+  ([#119](https://github.com/peter3605/claude-governor/pull/119))
+
 ## [0.1.9] - 2026-11-24
 
 Protocol and config schema are unchanged (`protocol 1`, `config schema 1`), and no hook is
