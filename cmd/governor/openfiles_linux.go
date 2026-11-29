@@ -45,3 +45,20 @@ func openFilesOf(_ context.Context, pid int) ([]openFile, error) {
 	}
 	return out, nil
 }
+
+// loadedImagesOf returns the inode of pid's executable, from /proc/<pid>/exe (GOV-B65).
+//
+// stat follows the magic link to the file the process is running, which stays that file after
+// its path is replaced or it is unlinked, so it answers what the process LOADED rather than
+// what is at its argv path now.
+func loadedImagesOf(_ context.Context, pid int) ([]uint64, error) {
+	fi, err := os.Stat(filepath.Join("/proc", strconv.Itoa(pid), "exe"))
+	if err != nil {
+		return nil, err
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return nil, os.ErrInvalid
+	}
+	return []uint64{uint64(st.Ino)}, nil
+}

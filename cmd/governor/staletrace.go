@@ -53,6 +53,49 @@ type traceSampler struct {
 	// files are its open regular files, and filesErr why they could not be read.
 	files    []openFile
 	filesErr error
+	// images are the inodes of the files it has mapped as text, its executable among them,
+	// and imagesErr why they could not be read (GOV-B65). They are what it LOADED; path is
+	// only where it was started from, and brew re-points that path on every upgrade.
+	images    []uint64
+	imagesErr error
+}
+
+// inspectSampler reads what doctor needs to know about one running sampler: its open files
+// and the image it loaded.
+func inspectSampler(ctx context.Context, pid int, path string) traceSampler {
+	files, ferr := openFilesOf(ctx, pid)
+	images, ierr := loadedImagesOf(ctx, pid)
+	return traceSampler{pid: pid, path: path, files: files, filesErr: ferr, images: images, imagesErr: ierr}
+}
+
+// runsFileAtPath reports whether s is running the file now at its path: true when that file's
+// inode is among the images it has mapped, false when it is not, and known=false when either
+// side could not be read.
+//
+// THE 2026-11-29 SHAPE. Sampler pid 26866 had run since 2026-11-21 from
+// /opt/homebrew/bin/governor and was writing v:3 records, while doctor said it ran the hooked
+// build: two `brew upgrade`s had re-pointed that symlink, and the file it now named hashed the
+// same as the hooked 0.1.10. The contents at the path are not evidence of what a process
+// loaded; whether the process has that very file mapped is.
+func runsFileAtPath(s traceSampler) (runs, known bool) {
+	if s.imagesErr != nil || len(s.images) == 0 {
+		return false, false
+	}
+	fi, err := os.Stat(s.path)
+	if err != nil {
+		// Nothing at the path any more: whatever it runs, it is not a file that is there.
+		return false, true
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return false, false
+	}
+	for _, ino := range s.images {
+		if ino == uint64(st.Ino) {
+			return true, true
+		}
+	}
+	return false, true
 }
 
 // findTraceSamplers lists every running Phase 0 sampler.
@@ -78,8 +121,7 @@ func findTraceSamplers(ctx context.Context) []traceSampler {
 				path = filepath.Join(cwd, path)
 			}
 		}
-		files, ferr := openFilesOf(ctx, pid)
-		found = append(found, traceSampler{pid: pid, path: path, files: files, filesErr: ferr})
+		found = append(found, inspectSampler(ctx, pid, path))
 	}
 	sort.Slice(found, func(i, j int) bool { return found[i].pid < found[j].pid })
 	return found
@@ -258,7 +300,7 @@ func (d *diagnosis) checkStaleTrace() {
 	}
 
 	var deadLines, staleSamplers, uninspected []string
-	var killPIDs []string
+	var killPIDs, oursPIDs []string
 	ours := 0
 	for _, s := range samplers {
 		logs := logDescriptors(s, live)
@@ -266,6 +308,7 @@ func (d *diagnosis) checkStaleTrace() {
 			continue // writes no log of this install; see logDescriptors
 		}
 		ours++
+		oursPIDs = append(oursPIDs, fmt.Sprint(s.pid))
 		dead := deadLogDescriptors(logs, live)
 		if len(dead) > 0 {
 			for _, f := range dead {
@@ -282,9 +325,34 @@ func (d *diagnosis) checkStaleTrace() {
 		if s.filesErr != nil {
 			uninspected = append(uninspected, fmt.Sprintf("pid %d (%v)", s.pid, s.filesErr))
 		}
-		if haveHooked && !sameBuild(s.path, hooked) {
+		if !haveHooked {
+			continue
+		}
+		// What it loaded first, then what that is. A sampler not running the file at its
+		// path is stale however that file now hashes (GOV-B65); one whose image could not be
+		// read falls back to the path's contents, the only evidence left, and the record
+		// version below is the cross-check on that.
+		if runs, known := runsFileAtPath(s); known && !runs {
+			staleSamplers = append(staleSamplers, fmt.Sprintf(
+				"sampler pid %d runs a binary that is no longer the file at %s (replaced since it started)",
+				s.pid, short(s.path)))
+			killPIDs = append(killPIDs, fmt.Sprint(s.pid))
+		} else if !sameBuild(s.path, hooked) {
 			staleSamplers = append(staleSamplers, fmt.Sprintf("sampler pid %d runs %s", s.pid, short(s.path)))
 			killPIDs = append(killPIDs, fmt.Sprint(s.pid))
+		}
+	}
+
+	// The cross-check (GOV-B65): a running sampler writes a sample a second, so the newest
+	// sample record is what some sampler wrote moments ago. One older than this build's
+	// RecordV is an old build writing, whatever the image check concluded.
+	if ours > 0 && len(deadLines) == 0 {
+		if v, ok := newestSampleV(live); ok && v < trace.RecordV {
+			staleSamplers = append(staleSamplers, fmt.Sprintf(
+				"the newest sample in %s is record v%d, but this build writes v%d", filepath.Base(live), v, trace.RecordV))
+			if len(killPIDs) == 0 {
+				killPIDs = append(killPIDs, oursPIDs...)
+			}
 		}
 	}
 
@@ -331,4 +399,54 @@ func (d *diagnosis) checkStaleTrace() {
 		d.add(name, pass, fmt.Sprintf("trace hooks and %d sampler(s) run the hooked build and write the live log",
 			ours), "")
 	}
+}
+
+// sampleTailBytes is how much of the end of samples.jsonl newestSampleV reads. A sample record
+// is about 600 bytes and the sampler writes one a second, so this holds dozens of them even
+// when hook records are interleaved.
+const sampleTailBytes = 64 << 10
+
+// newestSampleV returns the record version of the newest kind:"sample" record in the log at
+// path, and false when there is none in its tail or it cannot be read (GOV-B65).
+//
+// Samples rather than any record, because the trace hooks write to the same file and a hook
+// record says which build the HOOK runs; the question here is the sampler's.
+func newestSampleV(path string) (int, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, false
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return 0, false
+	}
+	off := fi.Size() - sampleTailBytes
+	if off < 0 {
+		off = 0
+	}
+	buf := make([]byte, fi.Size()-off)
+	if _, err := f.ReadAt(buf, off); err != nil && err != io.EOF {
+		return 0, false
+	}
+	lines := bytes.Split(buf, []byte("\n"))
+	if off > 0 && len(lines) > 0 {
+		lines = lines[1:] // the first is a fragment of a record that began before the tail
+	}
+	for i := len(lines) - 1; i >= 0; i-- {
+		var r struct {
+			Kind string `json:"kind"`
+			V    *int   `json:"v"`
+		}
+		if json.Unmarshal(lines[i], &r) != nil || r.Kind != trace.KindSample {
+			continue
+		}
+		if r.V == nil {
+			// A sample with no version is no evidence of which build wrote it, so the
+			// check says nothing rather than calling it v0.
+			return 0, false
+		}
+		return *r.V, true
+	}
+	return 0, false
 }

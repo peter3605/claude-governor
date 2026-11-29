@@ -64,3 +64,50 @@ func parseLsofFiles(out string) []openFile {
 	flush()
 	return files
 }
+
+// loadedImagesOf returns the inodes of the files pid has mapped as text: its executable, then
+// dyld and whatever else lsof lists as txt (GOV-B65).
+//
+// It answers what the process LOADED, which the file now at its argv path cannot. Measured on
+// 2026-11-29 (darwin 25.4) with a binary started through a symlink that was then re-pointed at
+// a byte-identical copy, the way `brew upgrade` swaps /opt/homebrew/bin/governor: lsof's txt
+// entry kept the inode of the file the process started from (and followed that file's name
+// when it was moved), while stat of the path reported the new file's inode. Start time against
+// mtime proved nothing in the same run: start, mtime, ctime and birth time fell in one second,
+// and a brew bottle keeps the mtime it was built with.
+//
+// Every txt inode is returned rather than only the first, so that whether the executable is
+// first in lsof's list is not a thing the check depends on: the question asked of the list is
+// only "is the file at the path one of these?".
+func loadedImagesOf(ctx context.Context, pid int) ([]uint64, error) {
+	ctx, cancel := context.WithTimeout(ctx, strayLsofBudget)
+	defer cancel()
+
+	out, err := exec.CommandContext(ctx, "lsof", "-a", "-p", fmt.Sprint(pid), "-d", "txt", "-Fti").Output()
+	if err != nil {
+		return nil, err
+	}
+	return parseLsofImages(string(out)), nil
+}
+
+// parseLsofImages reads the inodes of the regular files in lsof -d txt -Fti output.
+func parseLsofImages(out string) []uint64 {
+	var inos []uint64
+	regular := false
+	for _, line := range strings.Split(out, "\n") {
+		if line == "" {
+			continue
+		}
+		switch line[0] {
+		case 'f':
+			regular = false
+		case 't':
+			regular = line[1:] == "REG"
+		case 'i':
+			if ino, err := strconv.ParseUint(line[1:], 10, 64); err == nil && regular && ino != 0 {
+				inos = append(inos, ino)
+			}
+		}
+	}
+	return inos
+}
