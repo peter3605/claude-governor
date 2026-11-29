@@ -147,3 +147,60 @@ func TestTheClockCutAgainstTheMeasuredRuns(t *testing.T) {
 		t.Errorf("run-B-fanout: the real build fan-out was clock-cut at tick %d of %d", cut, n)
 	}
 }
+
+// GOV-B63: a Controller with no thresholds set runs on the compiled-in levels.
+func TestClockThresholdsDefaultToTheConstants(t *testing.T) {
+	c := &Controller{Max: 3}
+	if c.ClockCutAt() != ClockCutFrac || c.ClockClearAt() != ClockClearFrac {
+		t.Fatalf("cut %g clear %g, want the constants %g and %g", c.ClockCutAt(), c.ClockClearAt(), ClockCutFrac, ClockClearFrac)
+	}
+	// 0.80 is over the default cut: a sustained 0.80 must not cut.
+	for i := 0; i < 120; i++ {
+		if c.Step(clockQuiet(true, 1, 0.80)) != 3 {
+			t.Fatalf("tick %d: cut at 0.80 on the default 0.78 cut level", i)
+		}
+	}
+}
+
+// GOV-B63: an override moves the level the loop actually cuts and clears at.
+func TestClockThresholdsOverrideMovesTheCut(t *testing.T) {
+	c := &Controller{Max: 3, ClockCutFrac: 0.85, ClockClearFrac: 0.90}
+	cut := false
+	for i := 0; i < 120 && !cut; i++ {
+		c.Step(clockQuiet(true, 1, 0.80))
+		cut = c.Moved() == MovedClock
+	}
+	if !cut {
+		t.Fatal("a sustained 0.80 never cut under an override cut level of 0.85")
+	}
+	// 0.87 clears the default 0.84 but not the overridden 0.90: it must hold.
+	hover := clockQuiet(true, 1, 0.87)
+	hover.DemandWaiting = true
+	for i := 0; i < 120; i++ {
+		c.Step(hover)
+	}
+	if c.Budget() != Floor || c.Cut() != "clock" {
+		t.Errorf("budget %d cut %q at 0.87, want the floor held under the overridden clear level 0.90", c.Budget(), c.Cut())
+	}
+}
+
+func TestValidClockThresholds(t *testing.T) {
+	for _, tc := range []struct {
+		cut, clear float64
+		ok         bool
+	}{
+		{0.78, 0.84, true},
+		{0.70, 0.95, true},
+		{0, 0.84, false},
+		{-0.1, 0.84, false},
+		{1, 1.2, false},
+		{0.78, 1, false},
+		{0.84, 0.84, false},
+		{0.84, 0.80, false},
+	} {
+		err := ValidClockThresholds(tc.cut, tc.clear)
+		if (err == nil) != tc.ok {
+			t.Errorf("ValidClockThresholds(%g, %g) = %v, want ok=%v", tc.cut, tc.clear, err, tc.ok)
+		}
+	}
+}

@@ -155,8 +155,9 @@ func stampOf(path string) fileStamp {
 // rule that no surface but install restarts the daemon is left where it was.
 //
 // The stat runs outside the lock; the swap happens inside it, beside the loop it changes.
-// Only the two calibrated inputs change — the ceiling cap and the run-queue threshold — and
-// the ceiling itself is recomputed by the Step that follows on the same tick.
+// Only the calibrated inputs change — the ceiling cap, the run-queue threshold, and the clock
+// cut and clear levels (GOV-B63) — and the ceiling itself is recomputed by the Step that
+// follows on the same tick.
 func (d *daemon) reloadConfig() {
 	d.signalsMu.Lock()
 	if d.loaded == nil {
@@ -188,6 +189,7 @@ func (d *daemon) reloadConfig() {
 	}
 	loaded.RunQueueOverride = override
 	threshold := resolveRunQueueMax(cal, d.diag)
+	clockCut, clockClear := resolveClockThresholds(cal, d.diag)
 
 	d.signalsMu.Lock()
 	defer d.signalsMu.Unlock()
@@ -196,6 +198,7 @@ func (d *daemon) reloadConfig() {
 	d.calibratedBMax = cal.BMax
 	if d.loop != nil {
 		d.loop.RunQueueMax = threshold
+		d.loop.ClockCutFrac, d.loop.ClockClearFrac = clockCut, clockClear
 	}
 }
 

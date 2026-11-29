@@ -1,6 +1,7 @@
 package budget
 
 import (
+	"fmt"
 	"math"
 	"sort"
 )
@@ -376,6 +377,17 @@ type Controller struct {
 	// something other than the number it set.
 	RunQueueMax float64
 
+	// ClockCutFrac and ClockClearFrac override the package constants of the same names
+	// (GOV-B63). Zero means use the constant. The daemon sets them from config.json's
+	// clock_cut_frac and clock_clear_frac only after ValidClockThresholds accepts the pair,
+	// so the controller never sees a clear level at or under its cut level.
+	//
+	// THEY EXIST BECAUSE 0.78 WAS CHOSEN FROM FOUR RUNS ON ONE M1 AIR (design.md 5.3), and a
+	// machine whose ordinary work reads lower than that must be able to say so without a
+	// rebuild — the run-queue cut already can.
+	ClockCutFrac   float64
+	ClockClearFrac float64
+
 	b int
 	// clean counts consecutive ticks with no severe thermal state, for the hysteresis.
 	clean int
@@ -469,9 +481,42 @@ func (c *Controller) observeClock(r Reading) float64 {
 	return c.clockMed
 }
 
+// ClockCutAt and ClockClearAt are the clock levels this controller cuts under and clears at:
+// the override when one is set, the compiled-in constant otherwise. The daemon's log line
+// prints ClockCutAt, so it shows the level actually in force.
+func (c *Controller) ClockCutAt() float64 {
+	if c.ClockCutFrac > 0 {
+		return c.ClockCutFrac
+	}
+	return ClockCutFrac
+}
+
+func (c *Controller) ClockClearAt() float64 {
+	if c.ClockClearFrac > 0 {
+		return c.ClockClearFrac
+	}
+	return ClockClearFrac
+}
+
 // ClockSlow is the clock cut's condition, exported for the same reason Cutting is: the
 // branch the controller takes and anything that reports on it read one definition.
-func ClockSlow(median float64) bool { return median < ClockCutFrac }
+func (c *Controller) ClockSlow(median float64) bool { return median < c.ClockCutAt() }
+
+// ValidClockThresholds says whether a cut and clear pair can drive the loop. Both must lie
+// strictly inside (0,1) — they are fractions of the DVFS table top, so 0 never cuts and 1 or
+// more always does — and clear must be above cut, or there is no hysteresis and a clock
+// hovering at the level flaps the budget every tick.
+func ValidClockThresholds(cut, clear float64) error {
+	switch {
+	case !(cut > 0 && cut < 1):
+		return fmt.Errorf("clock cut %g is not inside (0,1)", cut)
+	case !(clear > 0 && clear < 1):
+		return fmt.Errorf("clock clear %g is not inside (0,1)", clear)
+	case clear <= cut:
+		return fmt.Errorf("clock clear %g is not above clock cut %g", clear, cut)
+	}
+	return nil
+}
 
 // The causes Moved reports. They are the vocabulary of the daemon's budget log (GOV-B29),
 // where each one is the answer to "what did that": a line with no cause is a line nobody
@@ -712,10 +757,10 @@ func (c *Controller) Step(r Reading) int {
 		// not survive the sleep (GOV-B48), so neither does the evidence for one.
 		c.resetClock()
 	}
-	clockSlow := ClockSlow(c.observeClock(r))
+	clockSlow := c.ClockSlow(c.observeClock(r))
 	if clockSlow {
 		c.clockHeld = true
-	} else if c.clockMed >= ClockClearFrac {
+	} else if c.clockMed >= c.ClockClearAt() {
 		c.clockHeld = false
 	}
 	c.swapIn = r.SwapIn

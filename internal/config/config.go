@@ -57,6 +57,17 @@ type Config struct {
 	// Zero means no trusted reading is recorded; `calibrate` then reads one back out of
 	// CalibratedFrom if it can, and otherwise checks the probe against nothing.
 	ProbeEffectiveCores float64
+	// ClockCutFrac and ClockClearFrac override budget.ClockCutFrac and budget.ClockClearFrac,
+	// the P-cluster clock levels (fractions of the DVFS table top) the loop cuts under and
+	// clears at (GOV-B63, design.md section 5.3). Nil means absent and the compiled-in levels
+	// stand. They are pointers, unlike RunQueueMax, because an explicit 0 is a value to reject
+	// with a warning, not a silent "unset": a person who wrote 0 meant something, and it is
+	// not what the built-in level does.
+	//
+	// `calibrate` does not write them; they are a person's override. The daemon validates the
+	// pair (budget.ValidClockThresholds) and falls back to BOTH built-in levels if it fails.
+	ClockCutFrac   *float64
+	ClockClearFrac *float64
 	// Unknown holds keys this binary does not recognise, so a round trip through an older
 	// version preserves a newer version's settings.
 	//

@@ -96,6 +96,34 @@ func TestTheKnownKeysRoundTrip(t *testing.T) {
 	}
 }
 
+// GOV-B63: the clock thresholds round-trip, an explicit 0 stays distinguishable from absent
+// (it is a value the daemon must reject, not "use the default"), and a config without them
+// gains no keys on save.
+func TestTheClockThresholdsRoundTripAndAbsentStaysAbsent(t *testing.T) {
+	s := storeIn(t)
+	cut, clear := 0.74, 0.0
+	want := Config{Schema: Schema, ClockCutFrac: &cut, ClockClearFrac: &clear}
+	save(t, s, want)
+	if got := load(t, s); !reflect.DeepEqual(got, want) {
+		t.Fatalf("round trip gave %+v, want %+v", got, want)
+	}
+	doc := onDisk(t, s)
+	if string(doc[keyClockCutFrac]) != "0.74" || string(doc[keyClockClearFrac]) != "0" {
+		t.Fatalf("on disk: cut %s clear %s, want 0.74 and 0", doc[keyClockCutFrac], doc[keyClockClearFrac])
+	}
+
+	plain := storeIn(t)
+	save(t, plain, Config{Schema: Schema, BMax: 4})
+	for _, k := range []string{keyClockCutFrac, keyClockClearFrac} {
+		if _, ok := onDisk(t, plain)[k]; ok {
+			t.Errorf("a config with no clock override was saved with %q", k)
+		}
+	}
+	if c := load(t, plain); c.ClockCutFrac != nil || c.ClockClearFrac != nil {
+		t.Errorf("absent clock keys loaded as %v / %v, want nil", c.ClockCutFrac, c.ClockClearFrac)
+	}
+}
+
 // The two-machines-one-synced-config case, and the reason unknown keys are preserved at all:
 // a newer governor adds a key within the same schema, and the older binary must hand it back
 // untouched rather than deleting a setting it does not understand.
