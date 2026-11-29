@@ -217,8 +217,9 @@ func budgetLine(from, to int, cause string, c *budget.Controller, rq float64, th
 		return fmt.Sprintf("ceiling %d->%d cause=ceiling ceiling=%d->%d", from, to, ceilingFrom, c.Max)
 	case budget.MovedClock:
 		// GOV-B61. p_frac is the windowed median the controller judged, against the table-top
-		// fraction it cuts under.
-		return fmt.Sprintf("cut %d->%d cause=clock p_frac=%.3f cut=%.2f ceiling=%d", from, to, c.ClockMedian(), budget.ClockCutFrac, c.Max)
+		// fraction it cuts under: the level in force, a config override included (GOV-B63), printed
+		// with %g so an override of 0.755 is not rounded into a number nobody set.
+		return fmt.Sprintf("cut %d->%d cause=clock p_frac=%.3f cut=%g ceiling=%d", from, to, c.ClockMedian(), c.ClockCutAt(), c.Max)
 	case budget.MovedMemory:
 		return fmt.Sprintf("cut %d->%d cause=memory swapin=%.1fMB/s cut=%.1fMB/s ceiling=%d",
 			from, to, c.SwapIn()/1e6, budget.SwapInMax/1e6, c.Max)

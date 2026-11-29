@@ -1342,6 +1342,18 @@ Why these choices:
 - **Relative to the table top, which comes from the machine.** On another chip the table, and
   so the top, are that chip's own. Whether 0.78 suits a chip with a different multi-core cap is
   unmeasured; on a chip whose tables cannot be mapped the reading is unknown and the cut is off.
+- **Both levels can be overridden in `config.json` (GOV-B63)**, the way the run-queue cut can,
+  because 0.78 is four runs on one machine. `clock_cut_frac` and `clock_clear_frac` set the cut
+  and clear levels as fractions of the table top; either may be set alone and the other keeps
+  its built-in value. The pair must satisfy `0 < clock_cut_frac < clock_clear_frac < 1`. A pair
+  that does not — an explicit 0, a value at or over 1, a clear level not above the cut, or one
+  key set past the other's built-in level — is rejected whole: the daemon runs on **both**
+  built-in levels, says why in its log, and `governor doctor` warns on its `clock` line. It
+  never crashes. `calibrate` does not write these keys and carries them through unchanged.
+  The override takes effect within a second of the file changing, like a calibration, and the
+  `cause=clock` log line prints the cut level actually in force (`cut=0.78` by default).
+- **A week of real use on this Air (GOV-B63).** Counted from 0.1.10's `daemon.log` and trace,
+  2026-11-29 13:06 to 2026-12-06 13:06 EST: _pending — the week ends 2026-12-06._
 
 **Verified on the M1 Air (GOV-B61, 2026-11-27).** This build's daemon, with this machine's
 calibrated config and `GOVERNOR_RUNQUEUE_MAX=1000` so the run-queue cut could not act and any

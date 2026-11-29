@@ -229,6 +229,7 @@ func (d *diagnosis) run() {
 	d.checkDaemonBuild()
 	d.checkConfig()
 	d.checkCalibration()
+	d.checkClockThresholds()
 	d.checkDaemonConfig()
 	d.checkBudget()
 	d.checkSessions()
@@ -2268,6 +2269,42 @@ func (d *diagnosis) checkCalibration() {
 		return
 	}
 	d.add("calibration", pass, detail, "")
+}
+
+// checkClockThresholds reports the P-cluster clock cut and clear levels config.json calls for
+// (GOV-B63): the built-in 0.78 / 0.84 when it sets neither, the override when it sets a valid
+// pair, and a warning when it sets one the daemon rejects. It judges by clockThresholds, the
+// function the daemon resolves with, so the two cannot disagree about which pairs are valid.
+//
+// A REJECTED PAIR IS A WARNING, NOT A FAILURE. The daemon runs on the built-in levels, which
+// is a working governor; what is wrong is that the person who wrote the override is not
+// getting it, and the only place that could otherwise tell them is the daemon's log.
+func (d *diagnosis) checkClockThresholds() {
+	path, err := config.Path()
+	if err != nil {
+		d.add("clock", skip, "cannot locate the config", "")
+		return
+	}
+	store := &config.FileStore{Path: path}
+	c, err := store.Load(context.Background())
+	if err != nil {
+		d.add("clock", skip, "the config could not be read; see the config check above", "")
+		return
+	}
+	cut, clear, overridden, err := clockThresholds(c)
+	switch {
+	case err != nil:
+		d.add("clock", warn,
+			fmt.Sprintf("%s's clock thresholds are rejected (%v), so the clock cut runs on the built-in %g, clear %g",
+				short(path), err, cut, clear),
+			fmt.Sprintf("edit %s: set clock_cut_frac and clock_clear_frac with 0 < cut < clear < 1, or remove both", path))
+	case overridden:
+		d.add("clock", pass,
+			fmt.Sprintf("clock cut %g, clear %g, overridden in %s (built-in %g, %g)",
+				cut, clear, short(path), budget.ClockCutFrac, budget.ClockClearFrac), "")
+	default:
+		d.add("clock", pass, fmt.Sprintf("clock cut %g, clear %g (built-in)", cut, clear), "")
+	}
 }
 
 // coresInProvenance digs the core count back out of the provenance note.

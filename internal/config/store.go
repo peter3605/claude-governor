@@ -62,6 +62,8 @@ const (
 	keyCalibratedFrom = "calibrated_from"
 	keyWaitMaxMS      = "wait_max_ms"
 	keyProbeEffective = "probe_effective_cores"
+	keyClockCutFrac   = "clock_cut_frac"
+	keyClockClearFrac = "clock_clear_frac"
 )
 
 // document is the typed view of the known keys. Every field is a pointer so that "absent"
@@ -77,6 +79,8 @@ type document struct {
 	CalibratedFrom *string  `json:"calibrated_from"`
 	WaitMaxMS      *int     `json:"wait_max_ms"`
 	ProbeEffective *float64 `json:"probe_effective_cores"`
+	ClockCutFrac   *float64 `json:"clock_cut_frac"`
+	ClockClearFrac *float64 `json:"clock_clear_frac"`
 }
 
 func (s *FileStore) targetSchema() int {
@@ -178,6 +182,7 @@ func (s *FileStore) Load(ctx context.Context) (Config, error) {
 	if typed.ProbeEffective != nil {
 		c.ProbeEffectiveCores = *typed.ProbeEffective
 	}
+	c.ClockCutFrac, c.ClockClearFrac = typed.ClockCutFrac, typed.ClockClearFrac
 	c.Unknown = s.unknown(doc)
 	return c, nil
 }
@@ -240,7 +245,8 @@ func (s *FileStore) unknown(doc map[string]json.RawMessage) map[string]any {
 	for k := range doc {
 		switch k {
 		case keySchema, keyEndpoint, keySetpoint, keyBMax, keyWaitMaxMS,
-			keyRunQueueMax, keyCalibratedAt, keyCalibratedFrom, keyProbeEffective:
+			keyRunQueueMax, keyCalibratedAt, keyCalibratedFrom, keyProbeEffective,
+			keyClockCutFrac, keyClockClearFrac:
 			continue
 		}
 		names = append(names, k)
@@ -289,6 +295,14 @@ func (s *FileStore) Save(ctx context.Context, c Config) error {
 		// Written only once a probe has been trusted, so a config that never had one round-
 		// trips byte-identical rather than growing a key that says nothing.
 		doc[keyProbeEffective] = c.ProbeEffectiveCores
+	}
+	// Written only when present, for the same byte-identical round trip: these are a person's
+	// override and a config that never had one must not grow keys that say nothing.
+	if c.ClockCutFrac != nil {
+		doc[keyClockCutFrac] = *c.ClockCutFrac
+	}
+	if c.ClockClearFrac != nil {
+		doc[keyClockClearFrac] = *c.ClockClearFrac
 	}
 	for k, v := range c.Unknown {
 		if _, clash := doc[k]; clash {

@@ -1037,9 +1037,12 @@ func (d *daemon) observeThisMachine() {
 	// one that started it. sample() still recomputes Max every tick, so a cgroup quota that
 	// changes under a running daemon is still followed; this only fills the gap before that.
 	capacity, _ := hostCapacity()
+	clockCut, clockClear := resolveClockThresholds(cal, d.diag)
 	d.loop = &budget.Controller{
-		Max:         d.ceiling(capacity),
-		RunQueueMax: resolveRunQueueMax(cal, d.diag),
+		Max:            d.ceiling(capacity),
+		RunQueueMax:    resolveRunQueueMax(cal, d.diag),
+		ClockCutFrac:   clockCut,
+		ClockClearFrac: clockClear,
 	}
 	d.sources = []budget.Source{budget.LocalSource{
 		Live:  d.liveBudget,
@@ -2346,6 +2349,52 @@ func resolveRunQueueMax(c config.Config, diag io.Writer) float64 {
 		return c.RunQueueMax
 	}
 	return 0
+}
+
+// clockThresholds is the P-cluster clock cut and clear levels a config calls for (GOV-B63):
+// each key's value where it is present, the compiled-in level where it is absent.
+//
+// A PAIR THAT FAILS budget.ValidClockThresholds FALLS BACK TO BOTH BUILT-IN LEVELS, not just
+// the bad one. Keeping a valid half beside a default half would run a combination nobody
+// wrote: a clock_cut_frac of 0.86 is invalid only because the default clear of 0.84 sits under
+// it, and silently clearing at 0.84 while cutting at 0.86 is a flapping budget. err says why,
+// and the daemon's log and doctor both print it. Never a crash: the clock cut has a working
+// default, and a governor that refused to start over a tuning key would take the machine
+// ungoverned to protect it.
+//
+// overridden is whether the config set either key at all, so callers can tell "built-in
+// because nothing was set" from "built-in because what was set was rejected".
+func clockThresholds(c config.Config) (cut, clear float64, overridden bool, err error) {
+	cut, clear = budget.ClockCutFrac, budget.ClockClearFrac
+	if c.ClockCutFrac == nil && c.ClockClearFrac == nil {
+		return cut, clear, false, nil
+	}
+	wantCut, wantClear := cut, clear
+	if c.ClockCutFrac != nil {
+		wantCut = *c.ClockCutFrac
+	}
+	if c.ClockClearFrac != nil {
+		wantClear = *c.ClockClearFrac
+	}
+	if err := budget.ValidClockThresholds(wantCut, wantClear); err != nil {
+		return cut, clear, true, err
+	}
+	return wantCut, wantClear, true, nil
+}
+
+// resolveClockThresholds is clockThresholds with the daemon's log line: it names the override
+// it applied, or the one it rejected and the built-in levels it used instead.
+func resolveClockThresholds(c config.Config, diag io.Writer) (cut, clear float64) {
+	cut, clear, overridden, err := clockThresholds(c)
+	switch {
+	case err != nil:
+		fmt.Fprintf(diag, "governor daemon: ignoring the config's clock thresholds: %v; using the built-in clock cut %g, clear %g\n",
+			err, cut, clear)
+	case overridden:
+		fmt.Fprintf(diag, "governor daemon: clock cut %g, clear %g, from the config (built-in %g, %g)\n",
+			cut, clear, budget.ClockCutFrac, budget.ClockClearFrac)
+	}
+	return cut, clear
 }
 
 // ceiling is the most build concurrency this daemon will allow, in slots.
