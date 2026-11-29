@@ -21,3 +21,13 @@ func TestParseLsofFiles(t *testing.T) {
 		t.Errorf("got %+v\nwant %+v", got, want)
 	}
 }
+
+// lsof -d txt -Fti for a sampler, trimmed: the executable, then dyld. Every regular txt inode
+// is kept, so the check never depends on which one lsof lists first.
+func TestParseLsofImages(t *testing.T) {
+	out := "p17950\nftxt\ntREG\ni93846763\nftxt\ntREG\ni1152921500312524246\nftxt\ntVDIR\ni5\n"
+	want := []uint64{93846763, 1152921500312524246}
+	if got := parseLsofImages(out); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}

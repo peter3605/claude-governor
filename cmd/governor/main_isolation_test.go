@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/peter3605/claude-governor/internal/transport"
 )
@@ -43,6 +44,20 @@ import (
 // they set both variables explicitly, and this only supplies a default for tests that set
 // neither.
 func TestMain(m *testing.M) {
+	// A copy of this binary standing in for a running sampler (GOV-B65): it holds a log open
+	// for append, as `trace sample` holds samples.jsonl, and sleeps. It has to be this binary
+	// rather than /bin/sh, because the test is about which executable FILE the process loaded,
+	// and darwin kills a copied platform binary on launch.
+	if log := os.Getenv(holdLogEnv); log != "" {
+		f, err := os.OpenFile(log, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+		if err != nil {
+			os.Exit(2)
+		}
+		defer f.Close()
+		time.Sleep(60 * time.Second)
+		os.Exit(0)
+	}
+
 	dir, err := os.MkdirTemp("", "gov-pkg")
 	if err != nil {
 		panic("isolate the package's state directory: " + err.Error())
