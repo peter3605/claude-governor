@@ -18,7 +18,10 @@
     "board": "https://www.notion.so/f4f17e2c8b2e489b9b4a1cf324c3ac5e?v=3d1074d920fe8173bfdf000cdef38cd2",
     "yourTurn": "https://www.notion.so/f4f17e2c8b2e489b9b4a1cf324c3ac5e?v=3d1074d920fe818a80f3000c6247c43f",
     "inReview": "https://www.notion.so/f4f17e2c8b2e489b9b4a1cf324c3ac5e?v=3d1074d920fe81748620000c586d8226",
-    "road": "https://www.notion.so/f4f17e2c8b2e489b9b4a1cf324c3ac5e?v=3d4074d920fe817190c8000c9d1d8de6"
+    "road": "https://www.notion.so/f4f17e2c8b2e489b9b4a1cf324c3ac5e?v=3d4074d920fe817190c8000c9d1d8de6",
+    "dependents": "https://www.notion.so/f4f17e2c8b2e489b9b4a1cf324c3ac5e?v=41a074d920fe81ef86c1000c349aee7b",
+    "next": "https://www.notion.so/f4f17e2c8b2e489b9b4a1cf324c3ac5e?v=428074d920fe81248b1b000c1916835f",
+    "open": "https://www.notion.so/f4f17e2c8b2e489b9b4a1cf324c3ac5e?v=428074d920fe81168b9f000cca9fb539"
   },
   "note": "Prefer query_data_sources in VIEW mode - it has no quota on this Notion plan. SQL mode is metered.",
   "dependencies": "'Blocked by' is a RELATION (pass page URLs, not story IDs). 'Blocked by IDs' and 'Blocker status' are rollups - they render in Notion's UI but return opaque handles to the API, so resolve blockers by fetching the linked pages. Status=Ready already means unblocked.",
