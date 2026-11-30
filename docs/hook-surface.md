@@ -3072,3 +3072,119 @@ hazard list, §7's `acquire`, `confirm` and `release`, and §10.3 are updated.
 - Whether `background_tasks` on a background subagent's `SubagentStop` lists other agents'
   tasks. Each probe ran one subagent, and every entry it listed was its own.
 - Linux.
+
+## 30. Where a background task's output file lives after `/clear` (GOV-B66)
+
+§26 put a background task's output file at `/tmp/claude-<uid>/<cwd slug>/<session>/tasks/<task>.output`
+and the reaper looked for it under the session ID the hooks report. GOV-B41's clause-5 count found
+three `by=reaper:expired bg=` releases of builds that had ended minutes earlier, all from one
+edgefinder session that had been `/clear`'d three times, and **zero** `by=reaper:task-ended` lines in
+four weeks of `daemon.log`. This section measures why. **After `/clear` the hooks and the
+transcript carry the new session ID, and the scratchpad directory follows it, but every background
+task's output file is still written under the FIRST session ID of the process.** `/compact` and
+`--resume` keep the session ID, so they move nothing.
+
+### 30.0 Provenance
+
+| | |
+|---|---|
+| Claude Code | **2.1.331** (the interactive process, per its transcript's `version`); **2.1.332** for the headless `--resume` probe |
+| Host | macOS 25.4.0, darwin/arm64 |
+| Measured | 2026-11-29 |
+| Story | GOV-B66 |
+
+### 30.1 Method
+
+- **P1, interactive, four `/clear`s deep.** This story's own session. Its transcript's first
+  records include a `derived-from` record, `{"type":"derived-from","v":1,"sessionId":<this>,
+  "sessions":[{"type":"claude_code_session","id":<parent>,"via":"clear"}]}`. Following `id`
+  back from transcript to transcript gives the chain. A `run_in_background` `Bash` call
+  (`echo gov-b66-probe; sleep 2; echo done`) was then made and the path its tool result named
+  was compared with the chain.
+- **P2, headless `--resume`.** `claude -p "Reply with just: ok"` in a throwaway directory, then
+  `claude -p --resume <that session> --allowedTools Bash "…run_in_background…echo resume-probe…"`.
+  The `session_id` of both results and the task file's path were compared.
+- **T, transcripts.** Every `derived-from` record across `~/.claude/projects/*/*.jsonl` (64
+  transcripts), by `via`, against the `tasks/` directories under `/tmp/claude-501`.
+- **C, collisions and cost.** Every `*.output` under `/tmp/claude-501/*/*/tasks/`, counted by
+  basename; and the time of one `filepath.Glob` of `<root>/*/*/tasks/<task>.output` over that
+  tree, averaged over 200 runs.
+
+### 30.2 The answers
+
+**P1.** The chain, newest first:
+
+```
+23d252c7-75c4-4d6d-9018-32bffb69a043  <- c2e97252-… via clear
+c2e97252-d9b0-4ac9-af57-1736b96690b8  <- a08a728f-… via clear
+a08a728f-5e75-4266-b5f8-e5f9291c0e44  <- 1df7999e-… via clear
+1df7999e-ee1e-49c8-8a62-876a6286a43e  <- 746f95dd-… via clear
+746f95dd-dc15-4311-845b-81793c4924ce  (no derived-from: the process's first session)
+```
+
+The probe's tool result, and its `<task-notification>`'s `<output-file>`:
+
+```
+/private/tmp/claude-501/-Users-peterho-Repos-claude-governor/746f95dd-dc15-4311-845b-81793c4924ce/tasks/b4wmnz138.output
+```
+
+The transcript stamps that same tool call `"sessionId":"23d252c7-…"`, and this session's
+scratchpad is `/private/tmp/claude-501/-Users-peterho-Repos-claude-governor/23d252c7-…/scratchpad`.
+So the hook-facing session ID and the scratchpad follow `/clear`, and `tasks/` stays with the
+first ID through four `/clear`s. `daemon.log` shows the first session's `SessionEnd` at the first
+`/clear` (`session 746f95dd-… ended, released 0 lease(s)`), but its `tasks/` directory kept receiving files.
+The file ended `\n[exited with code 0]\n`, §26's form.
+
+The edgefinder case GOV-B41's count turned up has the same shape. Hooks carried
+`session=b961a293-…` on all three releases (`daemon.log`, 2026-11-23 14:25 to 14:38), and that
+session's `derived-from` chain runs `b961a293 <- 9f2d0ced <- 92f55efc <- 2a32e720`, all
+`via clear`, and `2a32e720` has none. When the story was filed, the task files were under
+`2a32e720-…/tasks/`: the chain's root, again. They were gone from disk when this
+section was written. Some later cleanup removed them, so this section rests on P1 and not on them.
+
+**P2.** Both results report `session_id` `78a92394-6f39-4bb3-a1ac-452fe7fdd549`, and the task
+file is `/private/tmp/claude-501/<probe dir slug>/78a92394-…/tasks/bfbmdl5km.output`. A headless
+`--resume` keeps the session ID and the task directory follows it. An interactive `--resume` or
+`/resume` picker was not driven.
+
+**T.** 64 transcripts carry a `derived-from` record: 38 `via: "clear"`, 22 `via: "subprocess"`,
+5 `via: "compact"` (one transcript can carry more than one record). None says `resume`. Every
+`compact` record seen names the session itself as its source, for example `746f95dd <- 746f95dd`
+and `headroom 7154e9ad <- 7154e9ad`. A compaction appends a second `derived-from` record to the
+same transcript, listing the earlier source and then the session itself `via compact`
+(`b961a293`: `["9f2d0ced via clear", "b961a293 via compact"]`). That matches the 2026-11-27 observation that `/compact` keeps
+the session ID, so the scoped glob still matches after a compaction.
+
+**C.** 914 output files, 914 distinct task IDs: no collision. One fallback glob over 38 slug
+directories and 136 session directories took 7.3 ms when the task existed and 11.1 ms when it did
+not, measured while the run queue was over 5 per core.
+
+Four consequences.
+
+1. **The session ID cannot locate a `/clear`'d session's task file.** The reaper's scoped glob
+   finds zero matches, answers "alive" as designed, and the TTL releases the build. This is why
+   `task-ended` never fired. The main thread's `<task-notification>` path (§26) is unaffected
+   because it keys on `tool_use_id`, not on the file.
+2. **The task ID alone finds it.** Task IDs are 9 random base36 characters, with no collision in
+   914. `taskAlive` falls back to `<root>/*/*/tasks/<task>.output` only when the scoped glob
+   found nothing, and still requires exactly one match.
+3. **The scratchpad is not evidence of where `tasks/` is.** It follows the new ID. Nothing should
+   infer one directory from the other.
+4. **The fallback's cost is bounded by the number of backgrounded build leases whose scoped glob
+   misses**, one glob each per reaper tick: about 10 ms on this machine's tree. Following the
+   `derived-from` chain instead was rejected. It needs the transcript path, which `lease.Lease`
+   does not carry, and a parse of every transcript in the chain, to reach the same file.
+
+### 30.3 Folded into design.md
+
+§5.6c's "What it rests on, and how it fails" states the `/clear` layout and the fallback.
+§10.3 gains this section's unmeasured items and a "no longer on this list" entry.
+
+### 30.4 Still unmeasured
+
+- An interactive `--resume` or `/resume`. P2 is headless.
+- Whether a session started with `--fork-session`, or a `/clear` inside a subprocess-derived
+  session, behaves the same.
+- What removes task files from disk, and when. The edgefinder files were gone within six days.
+  A file removed before the reaper reads it is "not found", which is "alive", so the cost is the TTL.
+- Linux.

@@ -197,6 +197,13 @@ var pathSafe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 // session ID and task ID together are unique, so exactly one match is required. Zero matches
 // is a Claude Code that keeps the file elsewhere, CLAUDE_CODE_TMPDIR among the ways, and more
 // than one is a layout nothing measured.
+//
+// After /clear the hooks carry the new session ID, but Claude Code keeps writing task files
+// under the FIRST session ID of the process (hook-surface.md section 30), so the scoped glob
+// finds nothing for any session that has been cleared. Only then is the task ID tried alone,
+// across every session directory. Task IDs are 9 random base36 characters and none of 914 on
+// disk collided, but the rule does not rest on that: it still requires exactly one match, and
+// two is "alive".
 func (v PIDLiveness) taskAlive(session, task string) bool {
 	if !pathSafe.MatchString(session) || !pathSafe.MatchString(task) {
 		return true
@@ -206,6 +213,9 @@ func (v PIDLiveness) taskAlive(session, task string) bool {
 		root = filepath.Join("/tmp", "claude-"+strconv.Itoa(os.Getuid()))
 	}
 	matches, err := filepath.Glob(filepath.Join(root, "*", session, "tasks", task+".output"))
+	if err == nil && len(matches) == 0 {
+		matches, err = filepath.Glob(filepath.Join(root, "*", "*", "tasks", task+".output"))
+	}
 	if err != nil || len(matches) != 1 {
 		return true
 	}
