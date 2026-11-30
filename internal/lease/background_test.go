@@ -90,6 +90,102 @@ func TestABackgroundTaskThatCannotBeFoundIsAlive(t *testing.T) {
 	}
 }
 
+// GOV-B66: after /clear the hooks carry the new session ID, while Claude Code keeps writing
+// task files under the process's FIRST session ID (hook-surface.md section 30). The scoped
+// glob misses; the task ID alone must still find the file, and still only when it is unique.
+func TestABackgroundTaskIsFoundAfterClear(t *testing.T) {
+	const (
+		first   = "746f95dd-dc15-4311-845b-81793c4924ce" // the process's first session: tasks/ lives here
+		cleared = "23d252c7-75c4-4d6d-9018-32bffb69a043" // the session the hooks report after /clear
+	)
+	writeTaskIn := func(t *testing.T, root, slug, session, task, content string) {
+		t.Helper()
+		dir := filepath.Join(root, slug, session, "tasks")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, task+".output"), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("under the lease's own session", func(t *testing.T) {
+		root := t.TempDir()
+		writeTask(t, root, first, "b4wmnz138", "gov-b66-probe\n\n[exited with code 0]\n")
+		// A stray file with the same task ID elsewhere does not matter: the scoped match wins.
+		writeTaskIn(t, root, "-elsewhere", "another", "b4wmnz138", "still going\n")
+		if (PIDLiveness{taskRoot: root}).Alive(bgLease(first, "b4wmnz138")) {
+			t.Error("an ended task under the lease's own session was reported alive")
+		}
+	})
+
+	t.Run("under the first session after /clear, ended", func(t *testing.T) {
+		root := t.TempDir()
+		writeTask(t, root, first, "b4wmnz138", "gov-b66-probe\n\n[exited with code 0]\n")
+		// The cleared session's own directory exists and holds only its scratchpad.
+		if err := os.MkdirAll(filepath.Join(root, "-Users-someone-Repos-earbrief", cleared, "scratchpad"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if (PIDLiveness{taskRoot: root}).Alive(bgLease(cleared, "b4wmnz138")) {
+			t.Error("an ended task kept under the first session was reported alive for the cleared one")
+		}
+	})
+
+	t.Run("under the first session after /clear, still running", func(t *testing.T) {
+		root := t.TempDir()
+		writeTask(t, root, first, "b4wmnz138", "collected 412 items\n")
+		if !(PIDLiveness{taskRoot: root}).Alive(bgLease(cleared, "b4wmnz138")) {
+			t.Error("a running task found by the fallback was reported dead")
+		}
+	})
+
+	t.Run("two files with the task ID, neither under the lease's session", func(t *testing.T) {
+		root := t.TempDir()
+		writeTaskIn(t, root, "-one", "aaaa", "b4wmnz138", "[exited with code 0]\n")
+		writeTaskIn(t, root, "-two", "bbbb", "b4wmnz138", "[killed]\n")
+		if !(PIDLiveness{taskRoot: root}).Alive(bgLease(cleared, "b4wmnz138")) {
+			t.Error("an ambiguous fallback match was read as an ended task")
+		}
+	})
+
+	t.Run("no file anywhere", func(t *testing.T) {
+		root := t.TempDir()
+		writeTask(t, root, first, "bother123", "[exited with code 0]\n")
+		if !(PIDLiveness{taskRoot: root}).Alive(bgLease(cleared, "b4wmnz138")) {
+			t.Error("a task with no output file anywhere was reported dead")
+		}
+	})
+}
+
+// The reaper releases a /clear'd session's backgrounded build when its task ends, with the same
+// Why as any other: this is the release daemon.log never once logged before GOV-B66.
+func TestTheReaperReturnsAClearedSessionsBackgroundBuild(t *testing.T) {
+	const (
+		first   = "2a32e720-cc1a-4f85-ad74-555c716a3205"
+		cleared = "b961a293-fa14-468d-99c3-6b9a1723103f"
+	)
+	root := t.TempDir()
+	out := writeTask(t, root, first, "baxeeadbi", "collected 412 items\n")
+	now := time.Unix(1_800_000_000, 0)
+	tbl := NewTable(Options{Liveness: PIDLiveness{taskRoot: root}, Now: func() time.Time { return now }})
+	if _, ok := tbl.Acquire(Request{Session: cleared, Kind: Build, Weight: 1, ToolUseID: "toolu_go_test"}, 4); !ok {
+		t.Fatal("acquire refused on an empty table")
+	}
+	if !tbl.MarkBackground(cleared, "toolu_go_test", "baxeeadbi", "") {
+		t.Fatal("MarkBackground found no lease")
+	}
+	if gone := tbl.Reap(); len(gone) != 0 {
+		t.Fatalf("the reaper released a build whose task is still running: %+v", gone)
+	}
+	if err := os.WriteFile(out, []byte("ok\n\n[exited with code 0]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gone := tbl.Reap()
+	if len(gone) != 1 || gone[0].Why != "task-ended" || gone[0].BackgroundTask != "baxeeadbi" {
+		t.Fatalf("after the task ended the reaper released %+v, want the one lease, why task-ended", gone)
+	}
+}
+
 // A foreground build lease still goes by its owner PID, which it never has, so it is alive and
 // left to PostToolUse and the TTL exactly as before.
 func TestAForegroundBuildIsNotJudgedByAnyTaskFile(t *testing.T) {

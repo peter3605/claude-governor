@@ -1792,7 +1792,25 @@ process. It is Claude Code's internal layout, not a hook surface, so every way o
 or not recognising the file answers "alive": a file that is missing, ambiguous, or moved by
 `CLAUDE_CODE_TMPDIR` costs the old TTL and nothing more. A build whose own output's last line
 is literally `[killed]` while it is still running would be released early. No build observed
-does that. The notification path stays, even though the file covers the main thread too,
+does that.
+
+**After `/clear`, `<session>` in that path is not the session the hooks report (GOV-B66,
+hook-surface.md §30).** The hooks, the transcript and the scratchpad take the new session ID,
+but every task file is still written under the process's **first** session ID, however many
+`/clear`s deep the session is (measured four deep on 2.1.331). `/compact` and a headless
+`--resume` keep the session ID and move nothing. Before GOV-B66 the scoped glob found nothing
+for any cleared session, answered "alive", and left its builds to the TTL: `daemon.log` holds no
+`task-ended` release in its first four weeks. So when the scoped glob
+`<root>/*/<session>/tasks/<task>.output` finds **zero** files, `taskAlive` tries the task ID
+alone, `<root>/*/*/tasks/<task>.output`. It still requires exactly one match: two files with
+that ID are "alive", as before. Task IDs are 9 random base36 characters, and none of the 914 on
+this machine collided. The wider glob runs only after a miss, once per reaper tick for each
+backgrounded build lease, and took about 10 ms over 136 session directories. Following the
+transcript's `derived-from` chain back to the first session would reach the same file, but it
+needs a transcript path the lease does not carry, and a parse of every transcript in the chain.
+The scratchpad directory follows the new ID, so it says nothing about where `tasks/` is.
+
+The notification path stays, even though the file covers the main thread too,
 because it is a surface Claude Code presents to hooks and does not depend on the file layout.
 
 **What it does not fix: the 4 of 31 that ran past 300 s are still released early by the TTL.**
@@ -3176,6 +3194,9 @@ Named so they are not mistaken for settled:
 - Several `<task-notification>`s in one prompt. Every one observed arrived alone; `settle`
   reads every `<tool-use-id>` regardless.
 - A background task's output-file layout anywhere but `/tmp/claude-<uid>`, and on Linux at all.
+- Where an **interactive** `--resume` or `/resume` keeps task files (`hook-surface.md` §30.4; only
+  a headless `--resume` was measured, and it keeps the session ID), and what removes task files
+  from disk, and when. Either way a file not found is "alive", and the cost is the TTL.
 - The status line's `rate_limits` on a Team/Enterprise account (documented to send none) or an
   Ultra account (documented to send `seven_day` only), and the moment a window is dropped after
   its `resets_at`. Only this machine's account was captured (`hook-surface.md` §14.3, GOV-B57);
@@ -3185,6 +3206,15 @@ Named so they are not mistaken for settled:
   resumed with `SendMessage` (hook-surface.md §27.4). All 370 on this machine are depth 1.
   `Working` reads "not found" as "not working", so the cost of being wrong is today's TTL.
 - Linux: every measurement above is macOS. Re-run the probe on Linux before trusting §10 there.
+
+**No longer on this list, measured 2026-11-29 on 2.1.331 (interactive) and 2.1.332 (headless
+`--resume`) for GOV-B66** (`hook-surface.md` §30): a background task's output file after
+`/clear`. The hooks' `session_id`, the transcript and the scratchpad directory take the new
+session ID. `tasks/` stays under the process's first session ID through any number of
+`/clear`s (four measured). `/compact` and a headless `--resume` keep the session ID. The
+transcript records each link in a `derived-from` record (`via` `clear`, `compact` or
+`subprocess`). §5.6c's task-file check falls back to the task ID alone when the session-scoped
+glob misses.
 
 **No longer on this list, measured 2026-11-23 on 2.1.331 (probes) and 2.1.316 to 2.1.330
 (transcripts) for GOV-B56** (`hook-surface.md` §29): a subagent woken by its own background task
