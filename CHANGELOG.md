@@ -49,6 +49,24 @@ config schema 1      the "schema" key in ~/.claude/governor/config.json
 Releases are fixed by a new patch version and never by moving a tag. [0.1.1](#011---2026-10-29)
 is the first example.
 
+## [0.1.12] - 2026-11-29
+
+Protocol and config schema are unchanged (`protocol 1`, `config schema 1`), and no hook is
+added or removed. Upgrading takes the usual step only: rerun the install one-liner, or
+`brew upgrade governor` followed by `$(brew --prefix)/opt/governor/bin/governor install`.
+Open Claude Code sessions do not need restarting.
+
+### Fixed
+
+- **A background build that is still running keeps its slot past five minutes.** When Claude
+  Code moved a build to the background, the governor released its slot after 5 minutes
+  whether or not the build had finished, so a long test suite went on running ungoverned and
+  other sessions were let in on top of it. It now reads the build's task output file at that
+  point: if the build is still running, the slot is kept until it ends, up to a limit of two
+  hours from when it started. If the file cannot be found, the 5-minute timeout applies as
+  before. A release at the two-hour limit is logged as `by=reaper:ceiling` in `daemon.log`.
+  ([#129](https://github.com/peter3605/claude-governor/pull/129))
+
 ## [0.1.11] - 2026-11-29
 
 Protocol and config schema are unchanged (`protocol 1`, `config schema 1`), and no hook is
