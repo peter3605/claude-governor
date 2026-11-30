@@ -49,6 +49,39 @@ config schema 1      the "schema" key in ~/.claude/governor/config.json
 Releases are fixed by a new patch version and never by moving a tag. [0.1.1](#011---2026-10-29)
 is the first example.
 
+## [0.1.11] - 2026-11-29
+
+Protocol and config schema are unchanged (`protocol 1`, `config schema 1`), and no hook is
+added or removed. Upgrading takes the usual step only: rerun the install one-liner, or
+`brew upgrade governor` followed by `$(brew --prefix)/opt/governor/bin/governor install`.
+Open Claude Code sessions do not need restarting.
+
+### Added
+
+- **`config.json` can override the clock cut.** `clock_cut_frac` and `clock_clear_frac` set
+  the levels at which a throttled performance-core clock cuts the budget and lets it recover,
+  as fractions of the top speed (built in: 0.78 and 0.84). Either may be set alone. The pair
+  must satisfy `0 < clock_cut_frac < clock_clear_frac < 1`. A pair that does not is rejected
+  whole: the daemon keeps both built-in levels and logs why. `governor doctor` gains a `clock`
+  line that says which levels are in force and what to fix when your pair was rejected. An edit
+  takes effect within a second, with no restart. Existing config files are read exactly as
+  before. ([#125](https://github.com/peter3605/claude-governor/pull/125))
+
+### Fixed
+
+- **A finished background build is released after `/clear`.** Claude Code keeps writing a
+  background task's output file under the session it started as, even after `/clear` gives
+  the session a new ID. The governor looked for the file under the new ID, never found it, and
+  held the build's slot until the 5-minute timeout, even when the build had finished minutes
+  earlier. It now finds the file, so the slot frees within about two seconds of the build
+  ending. ([#127](https://github.com/peter3605/claude-governor/pull/127))
+- **`governor doctor` catches a trace sampler left running an old binary after an upgrade.**
+  `brew upgrade` replaces the file at the sampler's path, so a sampler started before the
+  upgrade could pass doctor's check while still running the old build. Doctor now checks which
+  file the running process actually loaded, and also warns when the newest trace sample is an
+  older record version. Either way it tells you which process to kill.
+  ([#126](https://github.com/peter3605/claude-governor/pull/126))
+
 ## [0.1.10] - 2026-11-29
 
 Protocol and config schema are unchanged (`protocol 1`, `config schema 1`), and no hook is
