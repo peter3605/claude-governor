@@ -1594,14 +1594,16 @@ a posture. It is the measured behaviour.
 | **`run_in_background: true`** or **`timeout` exceeded**, on the main thread | the `<task-notification>` on `UserPromptSubmit` (GOV-B41; hook-surface.md §26), or the reaper's task-file check, whichever is first | its real runtime, plus at most one foreground tool call or one 2 s reaper tick |
 | the same, in a **subagent** | the reaper's task-file check, or `SubagentStop`, which kills the task (GOV-B41) | its real runtime, plus at most one 2 s reaper tick |
 | the same, task output file **not found** (e.g. `CLAUDE_CODE_TMPDIR` set) | notification or `SubagentStop` if one comes; otherwise **the reaper, at TTL** | up to the full TTL |
-| a backgrounded build **still running at 300 s** | **the reaper, at TTL** — released while still running | 300 s, then ungoverned |
+| a backgrounded build **still running at 300 s**, task file found | renewed at each TTL while the file has no status line (GOV-B43, §5.6c); then the task-file check, notification or `SubagentStop` as above | its real runtime, up to the 2 h ceiling from grant |
+| the same, still running at the **2 h ceiling** | **the reaper**, logged `by=reaper:ceiling` — released while still running | 2 h, then ungoverned |
 | session dies | `SessionEnd`, or the reaper's session check | — |
 
 Until GOV-49 three of six rows were the reaper's TTL, and the third was the failing build, the
 *normal* state of a build under development. `PostToolUseFailure` moved that row to an exact
 release. Until GOV-B41 the backgrounded build was the next one, and §5.6c is that decision. What
-remains at the TTL is the permission-refused call, which leaks, a backgrounded build whose task
-file cannot be found, and a backgrounded build that outlives the TTL, which is released early.
+remains at the TTL is the permission-refused call, which leaks, and a backgrounded build whose
+task file cannot be found. A backgrounded build that outlives the TTL with its file found is
+held to its end since GOV-B43, up to a 2 h ceiling.
 
 **The TTL is therefore a control constant, not a safety margin, and it is set from
 measurement.** Over the corpus `tools/bashcorpus` collects — 20,614 `Bash` calls from 498
@@ -1763,7 +1765,9 @@ exactly, and only the output file sees it.
 **The options, costed in both directions over those 31 builds.** "Early" is a lease released
 while its build is still running: the machine oversubscribes and the governor is silently not
 governing. "Late" is slot-seconds held after the build ended: work that would fit is refused.
-Held time is capped by the 300 s TTL in every row, because the TTL stays.
+Held time is capped by the 300 s TTL in every row, because GOV-B41 kept the TTL. GOV-B43 later
+lifted that cap for a build whose task file is still running; its own table, with the measured
+counts, is below.
 
 | Option | Released early | Held, slot-seconds | Of which held after the build ended |
 |---|---|---|---|
@@ -1771,6 +1775,7 @@ Held time is capped by the 300 s TTL in every row, because the TTL stays.
 | a shorter bounded hold, 120 s | **28 of 30** | — | — |
 | release on the notification and `SubagentStop` only | 4 of 31 | 9,244 | 2,285 |
 | **notification + `SubagentStop` + the task-file check through `lease.Liveness`** | 4 of 31 | ~6,959 | ~0 (one reaper tick, ≤ 2 s) |
+| *later, GOV-B43:* the same, plus renewal at the TTL while the file says running, to a 2 h ceiling | 0 of 31, when the file is found | ~6,959 plus the 4 builds' time past 300 s | ~0 |
 
 **Chosen: the last row.** A shorter bounded hold is the wrong side of the asymmetry §5.6 already
 settled: it would release 28 of 30 of these builds while they were still running. The hook
@@ -1801,7 +1806,7 @@ but every task file is still written under the process's **first** session ID, h
 `--resume` keep the session ID and move nothing. Before GOV-B66 the scoped glob found nothing
 for any cleared session, answered "alive", and left its builds to the TTL: `daemon.log` holds no
 `task-ended` release in its first four weeks. So when the scoped glob
-`<root>/*/<session>/tasks/<task>.output` finds **zero** files, `taskAlive` tries the task ID
+`<root>/*/<session>/tasks/<task>.output` finds **zero** files, `taskState` tries the task ID
 alone, `<root>/*/*/tasks/<task>.output`. It still requires exactly one match: two files with
 that ID are "alive", as before. Task IDs are 9 random base36 characters, and none of the 914 on
 this machine collided. The wider glob runs only after a miss, once per reaper tick for each
@@ -1813,13 +1818,57 @@ The scratchpad directory follows the new ID, so it says nothing about where `tas
 The notification path stays, even though the file covers the main thread too,
 because it is a surface Claude Code presents to hooks and does not depend on the file layout.
 
-**What it does not fix: the 4 of 31 that ran past 300 s are still released early by the TTL.**
-The TTL is unchanged. Letting a lease whose task file is found and still running outlive the
-TTL would fix that direction too. It is a change to the reaper's ordering, and it is filed
-as its own story so that the week of `daemon.log` this change produces can size it first.
-Every reaper release of a backgrounded build now carries `bg=<task>` in its log line, so
-`by=reaper:expired bg=…` counts exactly that case, and `by=reaper:task-ended bg=…` counts this
-section's release.
+**A build still running at the TTL is held past it (GOV-B43, decided 2026-11-29).** GOV-B41
+left the TTL unchanged and logged every reaper release of a backgrounded build with
+`bg=<task>`, so that `daemon.log` could size the "released early" direction before anything
+changed. From the 0.1.8 install (2026-11-23 12:32) to 2026-11-29 there were 13 backgrounded build
+releases:
+
+| Release path | n | |
+|---|---|---|
+| `by=reaper:expired bg=` | **5** | 2 **still running**: buqn6b4yz ran ~83 min, btdwgxfg0 ~18 min (task file found, no status line). 3 held **late**, in a `/clear`'d session whose task files were not found (fixed by GOV-B66) |
+| `by=reaper:task-ended bg=` | 1 | the first ever, 11-29 20:28, minutes after the 0.1.11 install that carried GOV-B66 |
+| `by=task-notification bg=` | 4 | |
+| `by=SubagentStop bg=` | 3 | |
+
+So 2 of 13 backgrounded builds, 15%, ran ungoverned for 78 and 13 minutes after the TTL let
+them go. That is §5.6's own failure mode, not a negligible tail, and both would have been held:
+btdwgxfg0's file was found at its reap, and buqn6b4yz's is found now that GOV-B66 follows a
+`/clear`.
+
+| Option at the TTL | Released early (of the 2 measured) | Held too long |
+|---|---|---|
+| keep the 300 s TTL | 2 of 2 | nothing beyond 300 s |
+| raise the TTL for backgrounded builds | an 83 min build needs a TTL over 83 min | every not-found or lost case holds for the whole TTL |
+| **renew while the task file is found and running, up to a ceiling** | **0 of 2** | only a file that never gains a status line, and only to the ceiling |
+
+**Decided: renew, with a ceiling.** When a backgrounded build lease reaches its TTL, the reaper
+asks the task file **before** the clock decides, for this lease kind only:
+
+1. the file is found and ended: released as `task-ended`, as on any other tick;
+2. the file is found and has no status line, the session is not dead, and the ceiling has not
+   been reached: renewed for another `BuildTTL`, never past the ceiling. This is
+   `lease.Liveness.Working`, the method §5.6e added for subagents, answered by `PIDLiveness`
+   from the same file `Alive` reads. No second implementation;
+3. anything else, including a file not found, two files, or an unsafe ID: `expired` at 300 s,
+   exactly as before. Not finding the file still costs the TTL and never a longer hold.
+
+Agent leases and foreground builds keep their order, expiry first. `Working` asks for no recent
+write, unlike a subagent's, because a quiet test suite writes nothing for minutes and is still
+running.
+
+**The ceiling is 2 h from grant** (`DefaultBackgroundBuildCeiling`), and a release there is
+logged `by=reaper:ceiling bg=<task>`. It exists because the task file is Claude Code's internal
+layout, not a hook surface: holding **past** the TTL on its say-so turns "the layout changed"
+from "costs the TTL" into "holds too long". A file that never gains a status line, from a layout
+change or a hung process holding it open, costs at most one lease's weight for 2 h. The longest
+backgrounded build measured is ~83 min (buqn6b4yz), and GOV-B41's earbrief week topped out at
+362 s, so 2 h covers the measured maximum with room. A crashed session is not the ceiling's job:
+`SessionEnd` and the session-PID check release it in seconds, and renewal requires the session
+alive.
+
+`TestABackgroundBuildStillRunningOutlivesTheTTL` replays buqn6b4yz's 83 min at 2 s reaper ticks.
+With the renewal disabled, it fails at 300 s.
 
 **The refusal names the task.** When a session's own backgrounded build is holding slots, the
 capacity refusal now says which task (`own_background`, §7), under every head, not only the

@@ -3166,7 +3166,7 @@ Four consequences.
    `task-ended` never fired. The main thread's `<task-notification>` path (§26) is unaffected
    because it keys on `tool_use_id`, not on the file.
 2. **The task ID alone finds it.** Task IDs are 9 random base36 characters, with no collision in
-   914. `taskAlive` falls back to `<root>/*/*/tasks/<task>.output` only when the scoped glob
+   914. `taskState` (`taskAlive` before GOV-B43) falls back to `<root>/*/*/tasks/<task>.output` only when the scoped glob
    found nothing, and still requires exactly one match.
 3. **The scratchpad is not evidence of where `tasks/` is.** It follows the new ID. Nothing should
    infer one directory from the other.

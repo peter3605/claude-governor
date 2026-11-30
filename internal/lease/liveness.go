@@ -76,7 +76,18 @@ const agentMetaMax = 64 << 10
 // Every uncertain answer is false, per the Working contract: no file, two files, an unsafe
 // ID, an unreadable or unparseable meta file, or a transcript with no writes since. Each of
 // those leaves the lease to its TTL, which is what happened before this existed.
+//
+// A BACKGROUNDED BUILD is working when its task output file is found, exactly once, and its
+// last line is not a status line (GOV-B43, design.md section 5.6c). That is the same file
+// Alive reads, with the opposite uncertain answer: a file that is missing, ambiguous or
+// unreadable is "not working", so the lease keeps the plain 300 s TTL. Unlike a subagent, no
+// recent write is asked for: a quiet test suite writes nothing for minutes and is still
+// running. The reaper's ceiling is what bounds a file that never ends.
 func (v PIDLiveness) Working(l Lease) bool {
+	if l.Kind == Build && l.BackgroundTask != "" {
+		found, ended := v.taskState(l.Session, l.BackgroundTask)
+		return found && !ended
+	}
 	if l.Kind != Agent || l.State != Confirmed {
 		return false
 	}
@@ -154,7 +165,8 @@ func claudeProjectsDir() string {
 // ambiguity resolves in one direction only.
 func (v PIDLiveness) Alive(l Lease) bool {
 	if l.Kind == Build && l.BackgroundTask != "" {
-		return v.taskAlive(l.Session, l.BackgroundTask)
+		found, ended := v.taskState(l.Session, l.BackgroundTask)
+		return !found || !ended
 	}
 	if l.OwnerPID <= 0 {
 		return true // nothing was ever bound; the TTL is what collects this lease
@@ -189,8 +201,10 @@ const taskTail = 64
 // pattern would expand. Session and task IDs reach this from the wire.
 var pathSafe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
-// taskAlive reports whether background task task of session is still running, from its output
-// file. Every uncertain answer is true, per the Liveness contract.
+// taskState reports whether background task task of session has an output file that can be
+// trusted (found), and if so whether its last line says the task has ended (ended). Alive reads
+// "not found" as alive and Working reads it as not working; each resolves doubt towards the
+// TTL that was there before.
 //
 // The file is found by pattern rather than by rebuilding the cwd slug, because the slug is the
 // session's STARTING directory, which no payload this daemon receives states reliably. The
@@ -203,10 +217,10 @@ var pathSafe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 // finds nothing for any session that has been cleared. Only then is the task ID tried alone,
 // across every session directory. Task IDs are 9 random base36 characters and none of 914 on
 // disk collided, but the rule does not rest on that: it still requires exactly one match, and
-// two is "alive".
-func (v PIDLiveness) taskAlive(session, task string) bool {
+// two is "not found".
+func (v PIDLiveness) taskState(session, task string) (found, ended bool) {
 	if !pathSafe.MatchString(session) || !pathSafe.MatchString(task) {
-		return true
+		return false, false
 	}
 	root := v.taskRoot
 	if root == "" {
@@ -217,16 +231,16 @@ func (v PIDLiveness) taskAlive(session, task string) bool {
 		matches, err = filepath.Glob(filepath.Join(root, "*", "*", "tasks", task+".output"))
 	}
 	if err != nil || len(matches) != 1 {
-		return true
+		return false, false
 	}
 	f, err := os.Open(matches[0])
 	if err != nil {
-		return true
+		return false, false
 	}
 	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil || !fi.Mode().IsRegular() {
-		return true
+		return false, false
 	}
 	off := fi.Size() - taskTail
 	if off < 0 {
@@ -234,7 +248,7 @@ func (v PIDLiveness) taskAlive(session, task string) bool {
 	}
 	buf := make([]byte, fi.Size()-off)
 	if _, err := f.ReadAt(buf, off); err != nil && err != io.EOF {
-		return true
+		return false, false
 	}
-	return !taskEnded.Match(buf)
+	return true, taskEnded.Match(buf)
 }

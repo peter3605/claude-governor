@@ -82,7 +82,9 @@ type Lease struct {
 	// RenewedAt is when the reaper last renewed this Agent lease at its TTL because its
 	// subagent was still working (GOV-B50), or zero if it never has been. Liveness.Working
 	// asks for transcript activity since this, or since GrantedAt before the first renewal,
-	// so a subagent that has stopped writing stops being renewed.
+	// so a subagent that has stopped writing stops being renewed. On a backgrounded Build
+	// lease it is when the reaper last renewed it because its task was still running
+	// (GOV-B43); nothing reads it there except to name a release at the ceiling.
 	RenewedAt time.Time
 	// LapsedAt is set on an Agent lease that Confirm reinstated after its tentative lease had
 	// already been reaped (GOV-B55, design.md section 5.6f): it is when that tentative lease
@@ -133,7 +135,9 @@ type Released struct {
 	// At is when the table dropped it, on the table's own clock, so that held time is
 	// At - GrantedAt with both ends from the same source.
 	At time.Time
-	// Why is set by the reaper only: "expired", "session-dead" or "owner-dead". The other
+	// Why is set by the reaper only: "expired", "ceiling" (a backgrounded build renewed while
+	// its task ran, until DefaultBackgroundBuildCeiling), "session-dead", "owner-dead" or
+	// "task-ended". The other
 	// paths are named by their caller, which knows which hook it is answering.
 	Why string
 }
