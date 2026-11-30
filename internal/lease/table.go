@@ -124,6 +124,22 @@ const demandWindow = 30 * time.Second
 // measured rather than guessed.
 const DefaultBuildTTL = 300 * time.Second
 
+// DefaultBackgroundBuildCeiling is the longest a backgrounded build lease is held, from its
+// grant, however long its task file goes on saying the task is running (GOV-B43, design.md
+// section 5.6c).
+//
+// The TTL no longer releases such a lease: at each TTL the reaper renews it while its task
+// output file is found and has no status line. That file is Claude Code's internal layout,
+// not a hook surface, so holding PAST the TTL on its say-so turns "the layout changed" from
+// "costs the TTL" into "holds too long". This is the bound on that.
+//
+// TWO HOURS, MEASURED. The longest backgrounded build in daemon.log's window was buqn6b4yz on
+// 11-23 at about 83 min; GOV-B41's earbrief week topped out at 362 s. Two hours covers the
+// measured maximum with room, and the worst a stuck file costs is one lease's weight for two
+// hours. SessionEnd, the session-PID check, SubagentStop and the task notification all still
+// release it sooner; the ceiling is not what collects a crashed session.
+const DefaultBackgroundBuildCeiling = 2 * time.Hour
+
 // Session is a registered Claude Code session, from the `session` operation of design.md
 // section 7.
 type Session struct {
@@ -163,6 +179,9 @@ type Options struct {
 	// BuildTTL is how long a Build lease lives. See DefaultBuildTTL: on this path the TTL
 	// is the primary reclaim mechanism, not a backstop.
 	BuildTTL time.Duration
+	// BackgroundBuildCeiling is the longest a backgrounded build lease is renewed to, from
+	// its grant. See DefaultBackgroundBuildCeiling.
+	BackgroundBuildCeiling time.Duration
 	// Liveness answers whether a confirmed lease's owner is still running. Nil means
 	// nothing is ever reaped for liveness, only for TTL.
 	Liveness Liveness
@@ -214,6 +233,9 @@ func NewTable(opt Options) *Table {
 	}
 	if opt.BuildTTL <= 0 {
 		opt.BuildTTL = DefaultBuildTTL
+	}
+	if opt.BackgroundBuildCeiling <= 0 {
+		opt.BackgroundBuildCeiling = DefaultBackgroundBuildCeiling
 	}
 	if opt.Now == nil {
 		opt.Now = time.Now
@@ -1092,12 +1114,33 @@ func (t *Table) Reap() []Released {
 		var why string
 		switch {
 		case !l.ExpiresAt.IsZero() && now.After(l.ExpiresAt):
+			// A backgrounded build's task is asked about BEFORE the clock decides (GOV-B43):
+			// an ended task is a task end, a running one is renewed up to the ceiling. Every
+			// other lease keeps the order it had: expiry first.
+			if isBackgroundBuild(l) && t.opt.Liveness != nil && !dead[l.Session] &&
+				!t.opt.Liveness.Alive(*l) {
+				why = "task-ended"
+				break
+			}
 			if t.renewsLocked(l, dead) {
 				l.RenewedAt = now
 				l.ExpiresAt = now.Add(t.opt.ConfirmedTTL)
 				continue
 			}
+			if t.renewsBuildLocked(l, dead, now) {
+				l.RenewedAt = now
+				l.ExpiresAt = now.Add(t.opt.BuildTTL)
+				if limit := l.GrantedAt.Add(t.opt.BackgroundBuildCeiling); l.ExpiresAt.After(limit) {
+					l.ExpiresAt = limit
+				}
+				continue
+			}
 			why = "expired"
+			if isBackgroundBuild(l) && !l.RenewedAt.IsZero() {
+				// It was renewed because its task was still running, and now the ceiling,
+				// not the TTL, is what ends it. Named apart so the log tells the two apart.
+				why = "ceiling"
+			}
 			if l.Kind == Agent && l.State == Tentative && !dead[l.Session] {
 				// Its spawn may only be late, not abandoned (GOV-B55): keep enough to
 				// reinstate it, at no weight, for a SubagentStart still to come.
@@ -1162,12 +1205,31 @@ func (t *Table) Reap() []Released {
 // wall-clock time, and every one's SubagentStop fired afterwards and found no lease. The TTL
 // was releasing live agents, not catching lost hooks (design.md section 5.6e).
 //
-// Only Agent leases. A Build lease's TTL is the measured control constant of section 5.6, and
-// a tentative lease has no subagent yet to ask about.
+// Only Agent leases here. A foreground Build lease's TTL is the measured control constant of
+// section 5.6, a backgrounded one is renewsBuildLocked's, and a tentative lease has no subagent
+// yet to ask about.
 func (t *Table) renewsLocked(l *Lease, dead map[string]bool) bool {
 	return l.Kind == Agent && l.State == Confirmed && l.AgentID != "" &&
 		!dead[l.Session] && t.opt.Liveness != nil && t.opt.Liveness.Working(*l)
 }
+
+// renewsBuildLocked reports whether a backgrounded build lease that has reached its TTL
+// should be renewed rather than reaped: its session is not dead, its task file is found and
+// says the task is still running (Liveness.Working), and the ceiling from its grant has not
+// been reached (GOV-B43, design.md section 5.6c).
+//
+// THE MEASURED CASE. In daemon.log from 11-23 to 11-29, 2 of 13 backgrounded builds were
+// released by the TTL while still running: buqn6b4yz ran about 83 min, btdwgxfg0 about 18 min.
+// Each was ungoverned for the rest of its run. A build whose file is not found is not renewed,
+// so it keeps the 300 s TTL exactly as before.
+func (t *Table) renewsBuildLocked(l *Lease, dead map[string]bool, now time.Time) bool {
+	return isBackgroundBuild(l) && !dead[l.Session] && t.opt.Liveness != nil &&
+		now.Before(l.GrantedAt.Add(t.opt.BackgroundBuildCeiling)) && t.opt.Liveness.Working(*l)
+}
+
+// isBackgroundBuild reports whether l is a Build lease whose command was moved to the
+// background, and whose holder is therefore its task rather than a process (GOV-B41).
+func isBackgroundBuild(l *Lease) bool { return l.Kind == Build && l.BackgroundTask != "" }
 
 // deadSessionsLocked names the registered sessions whose own process is gone.
 //

@@ -229,3 +229,155 @@ func TestTheReaperReturnsABackgroundBuildWhenItsTaskEnds(t *testing.T) {
 		t.Errorf("%.2f slots still held", tbl.Slots())
 	}
 }
+
+// GOV-B43: a backgrounded build whose task file is FOUND and has no status line is still
+// running, and the TTL no longer releases it. Measured case: buqn6b4yz, timeout-backgrounded in
+// an edgefinder subagent on 11-23, reaped at 300 s and ran on for about 83 min ungoverned.
+//
+// Three shapes at the TTL, one test each, on the same table setup.
+func bgTable(t *testing.T, root, session, task string, now *time.Time) *Table {
+	t.Helper()
+	tbl := NewTable(Options{Liveness: PIDLiveness{taskRoot: root}, Now: func() time.Time { return *now }})
+	if _, ok := tbl.Acquire(Request{Session: session, Kind: Build, Weight: 1, ToolUseID: "toolu_bg"}, 4); !ok {
+		t.Fatal("acquire refused on an empty table")
+	}
+	if !tbl.MarkBackground(session, "toolu_bg", task, "") {
+		t.Fatal("MarkBackground found no lease")
+	}
+	return tbl
+}
+
+func TestABackgroundBuildStillRunningOutlivesTheTTL(t *testing.T) {
+	const session = "b961a293-fa14-468d-99c3-6b9a1723103f"
+	root := t.TempDir()
+	out := writeTask(t, root, session, "buqn6b4yz", "collected 412 items\n")
+	now := time.Unix(1_800_000_000, 0)
+	tbl := bgTable(t, root, session, "buqn6b4yz", &now)
+
+	// Reap every 2 s, as the daemon does, through 83 minutes.
+	for step := 0; step < 83*30; step++ {
+		now = now.Add(2 * time.Second)
+		if gone := tbl.Reap(); len(gone) != 0 {
+			t.Fatalf("at %v the reaper released a build whose task file says it is still running: %+v",
+				time.Duration(step+1)*2*time.Second, gone)
+		}
+	}
+	if tbl.Slots() != 1 {
+		t.Fatalf("%.2f slots held at 83 min, want 1", tbl.Slots())
+	}
+
+	// It ends: the next tick returns it, named as a task end, not as an expiry.
+	if err := os.WriteFile(out, []byte("412 passed\n\n[exited with code 0]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(2 * time.Second)
+	gone := tbl.Reap()
+	if len(gone) != 1 || gone[0].Why != "task-ended" {
+		t.Fatalf("after its task ended the reaper released %+v, want the one lease, why task-ended", gone)
+	}
+}
+
+// A task that ends in the same tick its lease reaches the TTL is a task end, not an expiry:
+// for a backgrounded build the reaper asks Liveness before it looks at the clock.
+func TestABackgroundBuildEndedAtTheTTLIsReapedAsEnded(t *testing.T) {
+	const session = "746f95dd-dc15-4311-845b-81793c4924ce"
+	root := t.TempDir()
+	writeTask(t, root, session, "btdwgxfg0", "collected 9 items\n")
+	now := time.Unix(1_800_000_000, 0)
+	tbl := bgTable(t, root, session, "btdwgxfg0", &now)
+
+	writeTask(t, root, session, "btdwgxfg0", "ok\n\n[exited with code 0]\n")
+	now = now.Add(DefaultBuildTTL + time.Second)
+	gone := tbl.Reap()
+	if len(gone) != 1 || gone[0].Why != "task-ended" {
+		t.Fatalf("the reaper released %+v, want the one lease, why task-ended", gone)
+	}
+}
+
+// A backgrounded build whose task file is NOT found keeps the 300 s TTL exactly: alive until
+// it, expired just after it. Not finding the file costs the old TTL and nothing more, never a
+// longer hold.
+func TestABackgroundBuildWithNoTaskFileExpiresAtTheTTL(t *testing.T) {
+	const session = "9628e7e2-0000-4000-8000-000000000000"
+	root := t.TempDir()
+	now := time.Unix(1_800_000_000, 0)
+	granted := now
+	tbl := bgTable(t, root, session, "bkyg2g9t2", &now)
+
+	now = granted.Add(DefaultBuildTTL)
+	if gone := tbl.Reap(); len(gone) != 0 {
+		t.Fatalf("released at exactly the TTL: %+v", gone)
+	}
+	now = granted.Add(DefaultBuildTTL + time.Millisecond)
+	gone := tbl.Reap()
+	if len(gone) != 1 || gone[0].Why != "expired" || gone[0].BackgroundTask != "bkyg2g9t2" {
+		t.Fatalf("past the TTL the reaper released %+v, want the one lease, why expired", gone)
+	}
+}
+
+// The hard ceiling. A task file that never gains a status line, because Claude Code changed
+// its layout or a process hung with the file open, cannot hold a slot forever: the lease goes
+// at DefaultBackgroundBuildCeiling from its grant, and the release says why.
+func TestABackgroundBuildStillRunningIsReleasedAtTheCeiling(t *testing.T) {
+	const session = "b961a293-fa14-468d-99c3-6b9a1723103f"
+	root := t.TempDir()
+	writeTask(t, root, session, "bstuck000", "collected 412 items\n")
+	now := time.Unix(1_800_000_000, 0)
+	granted := now
+	tbl := bgTable(t, root, session, "bstuck000", &now)
+
+	var gone []Released
+	for now.Sub(granted) <= DefaultBackgroundBuildCeiling+DefaultBuildTTL {
+		now = now.Add(2 * time.Second)
+		if gone = tbl.Reap(); len(gone) != 0 {
+			break
+		}
+	}
+	if len(gone) != 1 || gone[0].Why != "ceiling" {
+		t.Fatalf("the reaper released %+v, want the one lease, why ceiling", gone)
+	}
+	if held := now.Sub(granted); held <= DefaultBackgroundBuildCeiling || held > DefaultBackgroundBuildCeiling+2*time.Second {
+		t.Fatalf("released after %v, want within one tick past the %v ceiling", held, DefaultBackgroundBuildCeiling)
+	}
+}
+
+// The reorder is for backgrounded builds only. A foreground build that a fake Liveness calls
+// working is still reaped at its TTL, as before.
+func TestOnlyABackgroundBuildIsRenewedAtTheTTL(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	tbl := NewTable(Options{Liveness: workingLiveness{}, Now: func() time.Time { return now }})
+	if _, ok := tbl.Acquire(Request{Session: "s", Kind: Build, Weight: 1, ToolUseID: "toolu_fg"}, 4); !ok {
+		t.Fatal("acquire refused on an empty table")
+	}
+	now = now.Add(DefaultBuildTTL + time.Second)
+	gone := tbl.Reap()
+	if len(gone) != 1 || gone[0].Why != "expired" {
+		t.Fatalf("a foreground build at its TTL: released %+v, want why expired", gone)
+	}
+}
+
+type workingLiveness struct{}
+
+func (workingLiveness) Alive(Lease) bool   { return true }
+func (workingLiveness) Working(Lease) bool { return true }
+
+// Working answers for a backgrounded build from the same file Alive reads, with the opposite
+// uncertain answer: only a found file with no status line is "working".
+func TestWorkingForABackgroundBuildNeedsItsTaskFile(t *testing.T) {
+	const session = "s-1"
+	root := t.TempDir()
+	v := PIDLiveness{taskRoot: root}
+	writeTask(t, root, session, "brunning", "collected 412 items\n")
+	writeTask(t, root, session, "bended000", "ok\n\n[exited with code 0]\n")
+	for _, c := range []struct {
+		task string
+		want bool
+	}{{"brunning", true}, {"bended000", false}, {"bmissing1", false}, {"*", false}} {
+		if got := v.Working(bgLease(session, c.task)); got != c.want {
+			t.Errorf("task %q: Working = %v, want %v", c.task, got, c.want)
+		}
+	}
+	if v.Working(Lease{Session: session, Kind: Build, State: Confirmed}) {
+		t.Error("a foreground build was reported working")
+	}
+}
