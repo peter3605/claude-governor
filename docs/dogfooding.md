@@ -702,6 +702,24 @@ closer than days 2-6 got, but it is still not on the day.
    the 156 lines since 11-14 were found within 2 s of a sleep or wake transition in `pmset -g log`,
    about 28 times what chance would give. The rest cannot be traced to a client, because the log
    line does not name the op it was replying to. GOV-B49 adds that and classifies them.
+   **Resolved by GOV-B49 (#110, shipped in 0.1.8).** Each line now names its op, client, how
+   long the reply took, how far past the client's deadline it was, and a cause. Over the week
+   2026-11-23 12:32 to 11-30 12:32 EST (0.1.8, 0.1.9 and 0.1.10, which log the same fields),
+   `daemon.log` has 695 such lines:
+   - **691 the status line, past its own 50 ms deadline** (`cause=deadline`). The median was
+     55 ms past it, and the p90 reply took 296 ms. They follow load: 186 on 11-23 and 265 on
+     11-24, then 15 on 11-27 and 1-2 a day after that. Some went out 0.1 ms after the daemon
+     accepted the connection and still missed, because the status line's budget starts at
+     process start, and under load the process used it up before it connected. It had
+     already rendered from its cache.
+   - **1 a gate, past its own deadline** (`op=acquire reply=interim`, 11-25 20:17). The gate
+     had already failed open.
+   - **3 cut off by sleep** (`cause=sleep`), all from the status line. Each one falls within
+     1 s of a wake the daemon logged itself: a `budget restore ... cause=wake` at 11-23 13:38:28
+     and 23:17:13, and "machine was away 12m7s" at 14:22:58. pmset only goes back to 11-23
+     21:49, so it confirms only the 23:17:13 one, a DarkWake at 23:17:12.
+   - **0 unexplained.** No `write reply:` error line was written all week. Neither the gate nor
+     doctor contributed anything but the one deadline line.
 7. **Agent leases released by the 30-minute reaper, more often (11-21).** *Filed as GOV-B50.* 7 on
    11-21 and 8 on 11-22, all or mostly stepstool, against 1-2 a day earlier in the week. Each
    one is a subagent whose lease was not released by `SubagentStop` within 30 minutes. That
