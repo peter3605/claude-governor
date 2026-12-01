@@ -22,6 +22,7 @@ import (
 
 	"github.com/peter3605/claude-governor/internal/budget"
 	"github.com/peter3605/claude-governor/internal/config"
+	timing "github.com/peter3605/claude-governor/internal/latency"
 	"github.com/peter3605/claude-governor/internal/lease"
 	"github.com/peter3605/claude-governor/internal/signals"
 	"github.com/peter3605/claude-governor/internal/transport"
@@ -552,6 +553,14 @@ type daemon struct {
 	// (GOV-B49). A reply cut off just after a wake is logged as such, not as an error.
 	lastWake atomic.Int64
 
+	// busy is whether the run queue was above the controller's cut at the last tick
+	// (GOV-B67). step is the only writer; every exchange reads it, without a lock, to file
+	// its latency under load=busy or load=calm. Always false without a control loop.
+	busy atomic.Bool
+	// lat is every exchange's latency by op, load and phase, drained into daemon.log every
+	// latencyInterval (latencylog.go). A value whose zero is ready, like overrides.
+	lat latencyBook
+
 	// speaks is the protocol version this daemon serves: the "v" it stamps on every reply
 	// and the only "v" it accepts on a request (design.md section 7).
 	//
@@ -578,7 +587,7 @@ type daemon struct {
 	diag io.Writer
 	// peakMu guards peak, the highest in_use this daemon has seen. It is logged when it
 	// rises and never otherwise — see event.
-	peakMu sync.Mutex
+	peakMu timing.Mutex
 	peak   int
 	// started is when this daemon process came up. It is reported in status so a reader can
 	// tell "this session never registered" from "this session registered with a daemon that
@@ -602,7 +611,7 @@ type daemon struct {
 	// read by doctor through the status reply. Never consulted for a decision.
 	surface *surfaceLedger
 	// machineMu guards the cached answer below.
-	machineMu   sync.Mutex
+	machineMu   timing.Mutex
 	machineAt   time.Time
 	machineSeen []signals.LiveSession
 	machineErr  error
@@ -655,7 +664,7 @@ type daemon struct {
 	sampler signals.Sampler
 	// signalsMu guards the latest reading and the average below. The sampling goroutine is
 	// the only writer; every status call is a reader.
-	signalsMu sync.Mutex
+	signalsMu timing.Mutex
 	latest    signals.Sample
 	latestOK  bool
 	// cpuAvg is the 5 s EWMA of CPU utilisation from design.md section 5.1. It is kept here
@@ -1167,8 +1176,15 @@ func (d *daemon) serve(ctx context.Context, ln net.Listener) {
 		d.sample(ctx)
 	}()
 
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		d.logLatency(ctx, latencyInterval)
+	}()
+
 	for {
 		conn, err := ln.Accept()
+		accepted := time.Now()
 		if err != nil {
 			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
 				break
@@ -1185,7 +1201,7 @@ func (d *daemon) serve(ctx context.Context, ln net.Listener) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			d.handle(conn)
+			d.handleFrom(conn, accepted)
 		}()
 	}
 	wg.Wait()
@@ -1309,6 +1325,7 @@ func (d *daemon) step(s signals.Sample, demand, inUse bool, away time.Duration) 
 			PClockActive:  s.PClock.Active,
 			PClockFrac:    s.PClock.Frac,
 		})
+		d.busy.Store(rq > d.loop.CutAt())
 		// Formatted under the lock, because it reads the controller. Written after it,
 		// because liveBudget takes this lock on every acquire and a file write does not
 		// belong in front of one (GOV-B29).
@@ -1368,8 +1385,14 @@ func (d *daemon) reap(ctx context.Context) {
 // "the daemon MUST tolerate a malformed line by closing that connection only" — and the
 // recover is what makes it true of a panic as well as of a parse error. One bad client must
 // never take down the broker, because every other session on the machine is behind it.
-func (d *daemon) handle(conn net.Conn) {
-	start := time.Now()
+func (d *daemon) handle(conn net.Conn) { d.handleFrom(conn, time.Now()) }
+
+// handleFrom answers one connection that Accept returned at accepted. The gap between
+// accepted and this goroutine starting is the sched phase of the latency summary: time the
+// daemon spent waiting for a CPU, not time the client spent being slow (GOV-B67).
+func (d *daemon) handleFrom(conn net.Conn, accepted time.Time) {
+	began := time.Now()
+	busy := d.busy.Load()
 	defer conn.Close()
 	defer func() {
 		if r := recover(); r != nil {
@@ -1396,8 +1419,16 @@ func (d *daemon) handle(conn net.Conn) {
 		return
 	}
 
+	parsed := time.Now()
 	reply := d.dispatch(req)
-	ex := exchangeOf(req, start)
+	dispatched := time.Now()
+	ex := exchangeOf(req, accepted)
+	// The first reply line is what the client's deadline is measured against, so that is
+	// where an exchange's latency ends. A parked acquire's wait is the point of parking,
+	// not latency, and its final line is not counted.
+	recordFirst := func() {
+		d.lat.record(ex.op, busy, accepted, began, parsed, dispatched, time.Now())
+	}
 
 	// A parked acquire is answered twice: once immediately to say it has been parked, and
 	// once when it resolves. The interim line must reach the client BEFORE the wait starts,
@@ -1405,7 +1436,9 @@ func (d *daemon) handle(conn net.Conn) {
 	// would be sending it too late to be worth anything.
 	if p, ok := reply.(*parkedAcquire); ok {
 		ex.part = "interim"
-		if !d.write(conn, p.interim, ex) {
+		ok := d.write(conn, p.interim, ex)
+		recordFirst()
+		if !ok {
 			p.cancel()
 			return
 		}
@@ -1425,10 +1458,16 @@ func (d *daemon) handle(conn net.Conn) {
 		// Logged whether or not the write succeeds. The lease left the table either way,
 		// and a release missing from the log is exactly what this log exists to prevent.
 		d.write(conn, l.reply, ex)
+		if ex.part == "only" {
+			recordFirst()
+		}
 		l.after()
 		return
 	}
 	d.write(conn, reply, ex)
+	if ex.part == "only" {
+		recordFirst()
+	}
 }
 
 // write marshals one reply and sends it, reporting whether the client got it. ex describes

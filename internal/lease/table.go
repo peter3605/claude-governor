@@ -5,8 +5,9 @@ import (
 	"math"
 	"slices"
 	"sort"
-	"sync"
 	"time"
+
+	"github.com/peter3605/claude-governor/internal/latency"
 )
 
 // Default TTLs. Both are backstops, not the primary mechanism, and they are deliberately
@@ -196,7 +197,7 @@ type Options struct {
 // than a shortcut (section 12.2): a restart loses every lease and the reaper cleans up in
 // seconds, where durable lease state would buy consistency the failure mode does not need.
 type Table struct {
-	mu      sync.Mutex
+	mu      latency.Mutex
 	byID    map[string]*Lease
 	byAgent map[string]string   // agent_id -> lease ID, confirmed leases only
 	byTool  map[string]string   // tool_use_id -> lease ID, Build leases only
@@ -1343,6 +1344,10 @@ func (t *Table) snapshotLeasesLocked() []*Lease {
 // line's per-session breakdown and the daemon's own logs are actually reporting — "this
 // session holds three things" — and because a reader who sees "in use" expects to be told how
 // many. Nothing decides anything on it.
+// LockWait is how long callers waited for this table's lock, counting only the waits that
+// were contended (GOV-B67). The daemon drains it into its latency summary.
+func (t *Table) LockWait() *latency.Hist { return &t.mu.Wait }
+
 func (t *Table) InUse() int {
 	t.mu.Lock()
 	defer t.mu.Unlock()

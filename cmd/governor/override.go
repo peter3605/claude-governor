@@ -1,8 +1,9 @@
 package main
 
 import (
-	"sync"
 	"time"
+
+	timing "github.com/peter3605/claude-governor/internal/latency"
 )
 
 // The manual overrides of design.md section 9.1 (GOV-B01).
@@ -30,7 +31,7 @@ import (
 // dereference on the ACQUIRE path — the hot path, reached from every spawn. A type whose zero
 // value works cannot be forgotten by a constructor added later.
 type override struct {
-	mu sync.Mutex
+	mu timing.Mutex
 	// now is the clock, injectable so expiry can be tested without sleeping. Nil means
 	// time.Now; see clock.
 	now func() time.Time

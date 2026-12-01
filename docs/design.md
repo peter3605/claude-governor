@@ -2585,7 +2585,20 @@ sat unread. A reply cut off across a sleep (the wall clock more than 1 s ahead o
 clock over the exchange, or a wake seen in the last 2 s) is `cause=sleep`. Anything else is
 still the `write reply:` error line, with the same `op=`, `client=`, `reply=`, `took=` and
 `left=` fields. Additive in both directions: an older daemon ignores both keys, and an older
-client's hang-up is logged with `deadline=unknown`. Neither key is acted on.
+client's hang-up is logged with `deadline=unknown`. Neither key is acted on. `took=` runs
+from the moment `Accept` returned (GOV-B67; before that, from the handler starting), so it
+includes time the daemon spent waiting for a CPU.
+
+Every exchange, delivered or not, is also timed (GOV-B67, `cmd/governor/latencylog.go`).
+Every 10 minutes the daemon writes one `latency op=<op> load=calm|busy n=<count> ...` line per
+op that saw traffic. The line gives p50/p99/max in milliseconds for `total`, `sched` (Accept
+to handler start: CPU starvation), `read` (the request line, including the client's own
+write), `dispatch` (the handler, lock waits included) and `write`. After those come one
+`latency lock=<name> contended=<count> wait=...` line per daemon lock that anyone waited on.
+`load=busy` means the run queue was above the controller's cut at the last tick. An
+exchange ends at its first reply line, so a parked acquire's wait is not counted. Recording
+is lock-free and allocates nothing (`internal/latency`). A quiet window writes nothing.
+Nothing reads these lines but people. They exist to say where a slow reply's time went.
 
 The `waiting` line is the one message that is not the end of an exchange, and it is
 **compatible in both directions** — which is what let it be added without a version bump. A

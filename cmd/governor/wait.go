@@ -1,9 +1,9 @@
 package main
 
 import (
-	"sync"
 	"time"
 
+	timing "github.com/peter3605/claude-governor/internal/latency"
 	"github.com/peter3605/claude-governor/internal/lease"
 )
 
@@ -56,7 +56,7 @@ type waiter struct {
 // one. Max-min fair share (section 6.1) will change who is allowed to *join* this queue;
 // it does not change the order once here.
 type waitQueue struct {
-	mu sync.Mutex
+	mu timing.Mutex
 	q  []*waiter
 }
 
@@ -104,7 +104,7 @@ func (q *waitQueue) len() int {
 // denyLog counts recent refusals per session, so the reason text can escalate and so a
 // session in a retry loop can be refused without being parked.
 type denyLog struct {
-	mu  sync.Mutex
+	mu  timing.Mutex
 	m   map[string]denyState
 	now func() time.Time
 }
