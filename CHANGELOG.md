@@ -49,6 +49,33 @@ config schema 1      the "schema" key in ~/.claude/governor/config.json
 Releases are fixed by a new patch version and never by moving a tag. [0.1.1](#011---2026-10-29)
 is the first example.
 
+## [0.1.13] - 2026-11-30
+
+Protocol and config schema are unchanged (`protocol 1`, `config schema 1`), and no hook is
+added or removed. Upgrading takes the usual step only: rerun the install one-liner, or
+`brew upgrade governor` followed by `$(brew --prefix)/opt/governor/bin/governor install`.
+Open Claude Code sessions do not need restarting.
+
+### Added
+
+- **`daemon.log` says how long the daemon takes to answer, and where the time goes.** Every
+  10 minutes the daemon writes one `latency op=... load=calm|busy ...` line for each kind of
+  request it answered. The line gives the median, 99th percentile and maximum reply time,
+  split into waiting for a CPU, reading the request, handling it and writing the reply. It
+  also writes a `latency lock=...` line for any internal lock that a request had to wait for.
+  `load=busy` means the machine's run queue was above the governor's cut at the time. A
+  quiet 10 minutes writes nothing, and the lines add under 200 KB a day to a log that keeps
+  4 MiB. Nothing acts on them: they exist to find out why some replies have been slow under
+  load. ([#133](https://github.com/peter3605/claude-governor/pull/133))
+
+### Changed
+
+- **`took=` on `reply undelivered` and `write reply:` lines now counts from when the daemon
+  accepted the connection**, not from when it started handling it, so it includes any time
+  the daemon spent waiting for a CPU. On a loaded machine, expect these numbers to be
+  somewhat larger than 0.1.12's for the same event.
+  ([#133](https://github.com/peter3605/claude-governor/pull/133))
+
 ## [0.1.12] - 2026-11-29
 
 Protocol and config schema are unchanged (`protocol 1`, `config schema 1`), and no hook is
