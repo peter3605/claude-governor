@@ -71,7 +71,9 @@ governor install
 
 `install.sh` fetches the binary for this OS and architecture and hands off to `governor
 install`, which writes the plugin, merges a `statusLine` key into `~/.claude/settings.json`
-after backing it up, and starts the daemon. It prints every path it touched. **Claude Code binds
+after backing it up, and starts the daemon. A status line you already have is kept: it runs
+first and the governor's line goes under it (`--no-statusline` leaves the key alone; see
+[the guide](docs/guide.md#reading-the-status-line)). It prints every path it touched. **Claude Code binds
 hooks when a session starts, so every session you already have open stays ungoverned until you
 restart it** — install counts them and names them, and `governor doctor` fails while any of them
 is still running.

@@ -58,6 +58,9 @@ func guardStatuslineSignals() {
 	signal.Notify(ch, statuslineStopSignals...)
 	go func() {
 		sig := <-ch
+		// A wrapped user status line is in its own process group (GOV-B69), so Claude Code's
+		// group kill does not reach it. Take it with us.
+		killWrappedChild()
 		statuslineWriting.Lock()
 		code := 1
 		if s, ok := sig.(syscall.Signal); ok {
@@ -82,7 +85,8 @@ func sweepStaleStatuslineTemps(dir string, now time.Time) {
 	}
 	for _, e := range entries {
 		name := e.Name()
-		if !strings.HasPrefix(name, statuslineCacheFile+".") && !strings.HasPrefix(name, rateLimitsFile+".") {
+		if !strings.HasPrefix(name, statuslineCacheFile+".") && !strings.HasPrefix(name, rateLimitsFile+".") &&
+			!strings.HasPrefix(name, wrappedCacheFile+".") {
 			continue
 		}
 		info, err := e.Info()
