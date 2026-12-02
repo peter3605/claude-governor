@@ -724,7 +724,8 @@ GOV-10 relies on are `session_id` and nothing else. GOV-B57 also reads `rate_lim
    `governor statusline` never propagates a failure into its exit code.
 
 3. **stdout is trimmed, split on newlines, blank lines dropped, and rejoined.** Multi-line
-   output is therefore supported. `governor statusline` emits one line regardless.
+   output is therefore supported. `governor statusline` emits one line, and `statusline --wrap`
+   (GOV-B69) puts a user's own lines above it.
 
 4. **stderr is captured to the debug log and never displayed.** Diagnostics are safe to write
    there, on the same bargain the hooks make.
@@ -857,6 +858,36 @@ next refresh, which is why it is rare. design.md §13.3 (under `statusline.json`
 Not measured: Linux (the same code path, `process.kill(-pgid)`, so expected identical), and
 whether a `refreshInterval` above the run's duration ever produces a TERM without an
 intervening event.
+
+### 14.5 The shell a status line runs in, and what an idle refresh changes (GOV-B69)
+
+**Observed.** Claude Code `2.1.334` (`claude --version`), macOS/arm64, 2026-12-02. Method as in
+§14.3: the interactive CLI under `expect`, the parent's `CLAUDE*` variables unset,
+`--setting-sources ""`, and `--settings` naming this status line with `refreshInterval: 1`:
+
+```sh
+echo "0=$0 bash=$BASH_VERSION zsh=$ZSH_VERSION posix=$POSIXLY_CORRECT self=$(ps -o comm= -p $$) parent=$(ps -o comm= -p $PPID)" >> shell.log
+cat > payload.$$.json; echo probe-line
+```
+
+No message was sent. The session sat idle for about 25 s and every refresh came from the timer.
+
+1. **The command runs as `/bin/sh -c <command>`, as a direct child of `claude`.** All 29 runs
+   logged `0=/bin/sh bash=3.2.57(1)-release zsh= posix=y self=/bin/sh parent=claude`. That is
+   macOS's `/bin/sh`, bash 3.2 in POSIX mode, not the user's login shell. The binary's own
+   label for this path is "bash" (`e.shell ?? RY()`, where `RY()` is `"bash"` off Windows), and
+   a statusLine may name a `shell` or an exec form with `args`, the hooks' options. Neither was
+   measured here. `governor statusline --wrap` runs a wrapped command as `/bin/sh -c` for this
+   reason, and install does not wrap a statusLine carrying `shell` or `args`.
+2. **On an idle timer refresh, the only payload field that changes is
+   `cost.total_duration_ms`.** Between the third and the last payload of the run, nothing else
+   differed. `governor statusline --wrap` leaves that one field out when deciding whether a
+   user's command must run again, so a status line that had no `refreshInterval` of its own is
+   not run every two seconds just because the governor's is.
+
+Not measured: Linux (expected to be `/bin/sh` too, which is dash on Debian and Ubuntu), and
+which fields a busy session changes between messages. Any change other than the duration
+re-runs the command, which is the safe direction.
 
 ---
 

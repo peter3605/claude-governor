@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"os"
 	"os/exec"
@@ -157,7 +158,8 @@ func resolvePaths() (paths, error) {
 // It is diagnostics, not measurement: unlike samples.jsonl it is removed by a plain
 // uninstall, as daemon.log always has been.
 var stateFiles = []string{"sock", "statusline.json", daemonPIDFile, daemonLogFile, daemonLogFile + daemonLogRotatedSuffix,
-	daemonStartFile, onboardMarker, surfaceFile, surfaceTempFile, config.File, hookHistoryFile, hookHistoryTempFile, rateLimitsFile}
+	daemonStartFile, onboardMarker, surfaceFile, surfaceTempFile, config.File, hookHistoryFile, hookHistoryTempFile, rateLimitsFile,
+	wrappedCacheFile}
 
 // stateGlobs are patterns rather than names, for the residue whose name is not known in
 // advance. They are matched inside the state directory only, and never recursively.
@@ -180,7 +182,7 @@ var stateFiles = []string{"sock", "statusline.json", daemonPIDFile, daemonLogFil
 // rule and cannot be abandoned mid-write, so nothing should ever match it; it is listed for
 // the reason above, and because every session writes that file, a fixed staging name was not
 // an option.
-var stateGlobs = []string{"statusline.json.*", rateLimitsFile + ".*"}
+var stateGlobs = []string{"statusline.json.*", rateLimitsFile + ".*", wrappedCacheFile + ".*"}
 
 // ---------------------------------------------------------------------------
 // the plugin's files
@@ -414,6 +416,15 @@ type installer struct {
 	// 0.0.0-dev and compare equal, so a version check alone would leave the old daemon
 	// running for exactly the audience most likely to be upgrading — the person building it.
 	binaryReplaced bool
+	// statusNote says what install did with a status line it did not write (GOV-B69), for the
+	// report. noStatusline is --no-statusline.
+	statusNote   string
+	noStatusline bool
+}
+
+func (in *installer) recordPair(path string, f func() (string, string)) {
+	action, comment := f()
+	in.record(path, action, comment)
 }
 
 func (in *installer) record(path, action, comment string) {
@@ -429,6 +440,7 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 	dryRun := fs.Bool("dry-run", false, "print what would change and write nothing")
 	noDaemon := fs.Bool("no-daemon", false, "install the files but do not start the daemon")
 	noProbe := fs.Bool("no-probe", false, "calibrate without the load probe; b_max keeps its stored value")
+	noStatusline := fs.Bool("no-statusline", false, "leave settings.json's statusLine alone; embed `governor statusline` in your own instead")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -477,7 +489,18 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 
 	// Settings are merged into an in-memory copy first, so that --dry-run can report the
 	// change without any of the write path running.
-	settingsChanged := mergeStatusLine(settings, p.binary)
+	//
+	// --no-statusline leaves the key exactly as it is, ours or theirs (GOV-B69): the person
+	// running it has said they will place the governor's segment themselves.
+	settingsChanged, statusNote := false, ""
+	if !*noStatusline {
+		settingsChanged, statusNote = mergeStatusLine(settings, p.binary, func() (map[string]any, string) {
+			prev, path, _ := previousStatusLine(p.settings, p.binary)
+			m, _ := prev.(map[string]any)
+			return m, path
+		})
+	}
+	in.statusNote, in.noStatusline = statusNote, *noStatusline
 	var settingsOut []byte
 	if settingsChanged {
 		if settingsOut, err = marshalSettings(settings); err != nil {
@@ -557,9 +580,9 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "governor install: write settings: %v\n", err)
 			return 1
 		}
-		in.record(p.settings, "updated", "statusLine")
+		in.record(p.settings, "updated", in.statusComment())
 	} else {
-		in.record(p.settings, "unchanged", "statusLine already points here")
+		in.recordPair(p.settings, in.unchangedSettings)
 	}
 	if err := in.installLink(); err != nil {
 		fmt.Fprintf(stderr, "governor install: %v\n", err)
@@ -685,13 +708,30 @@ func (in *installer) planBinary(self string) {
 
 func (in *installer) planSettings(changed bool) {
 	if !changed {
-		in.record(in.p.settings, "unchanged", "statusLine already points here")
+		in.recordPair(in.p.settings, in.unchangedSettings)
 		return
 	}
 	if _, err := os.Stat(in.p.settings); err == nil {
 		in.record(backupName(in.p.settings, time.Now()), "created", "backup of your settings")
 	}
-	in.record(in.p.settings, "updated", "statusLine")
+	in.record(in.p.settings, "updated", in.statusComment())
+}
+
+// statusComment is the report's line for a statusLine install changed. It says when a status
+// line of the user's was kept, because that is the change a person would otherwise not expect.
+func (in *installer) statusComment() string {
+	if in.statusNote != "" {
+		return "statusLine: " + in.statusNote
+	}
+	return "statusLine"
+}
+
+// unchangedSettings is the report's line for a settings file install did not touch.
+func (in *installer) unchangedSettings() (string, string) {
+	if in.noStatusline {
+		return "skipped", "statusLine left as it is (--no-statusline)"
+	}
+	return "unchanged", "statusLine already points here"
 }
 
 func (in *installer) planLink() {
@@ -1265,12 +1305,19 @@ func (un *installer) restoreSettings(keepBackup bool) error {
 	// Read the backup before the deletion loop below can remove it. It is what a replaced
 	// statusLine is restored FROM, so losing it here would turn "put theirs back" into
 	// "delete ours and theirs".
-	backupPath, backup := newestGovernorBackup(un.p.settings)
+	//
+	// The backup a statusLine comes back from is the newest one whose statusLine is not ours,
+	// not simply the newest: an upgrade that rewrote our own entry (GOV-B07 added
+	// refreshInterval, GOV-B69 wraps) left a newer backup holding the governor's line.
+	backupPath, backup := previousStatusLineBackup(un.p.settings, un.p.binary)
+	if backup == nil {
+		backupPath, backup = newestGovernorBackup(un.p.settings)
+	}
 
 	switch {
 	case current == nil:
 		un.record(un.p.settings, "unchanged", "no settings file")
-	case !restoreStatusLine(settings, un.p.binary, backup):
+	case !restoreStatusLine(settings, un.p.settings, un.p.binary):
 		un.record(un.p.settings, "unchanged", "no governor statusLine in it")
 	case len(settings) == 0 && backup == nil:
 		// Nothing left in the file, and no backup — which means install found no settings
@@ -1318,35 +1365,96 @@ func (un *installer) restoreSettings(keepBackup bool) error {
 // restoreStatusLine puts back whatever statusLine was there before install, and reports
 // whether it changed anything.
 //
-// Install REPLACES the user's status line — there is only one, and someone who ran install
-// asked for ours — so uninstall's job is not to delete a key but to undo a replacement. The
-// previous value comes from the backup, which is the only record of it. When the backup had
-// none, the key goes.
+// Install wraps or replaces the user's status line, so uninstall's job is not to delete a key
+// but to undo that. The previous value comes from the newest backup whose statusLine is not
+// the governor's (previousStatusLine). A backup with no statusLine means there was none, and
+// the key goes. With no backup at all, a wrapped entry still carries the user's command in its
+// own text (GOV-B69), and that is put back rather than lost.
 //
 // Only ours is touched. A statusLine pointing at some other program was configured after
-// install, or install's replacement was later edited by hand, and either way removing it
-// would delete something we did not write. The symptom of getting this wrong — a status line
-// that silently stopped working — is one nobody would connect back to an uninstall.
-func restoreStatusLine(settings map[string]any, binary string, backup []byte) bool {
+// install, or install's entry was later edited by hand, and either way removing it would
+// delete something we did not write. The symptom of getting this wrong — a status line that
+// silently stopped working — is one nobody would connect back to an uninstall.
+func restoreStatusLine(settings map[string]any, settingsPath, binary string) bool {
 	existing, ok := settings["statusLine"].(map[string]any)
 	if !ok {
 		return false
 	}
 	cmd, _ := existing["command"].(string)
-	if !isGovernorStatuslineCommand(cmd, binary) {
+	w, wrapped, ours := parseGovernorStatusline(cmd, binary)
+	if !ours {
 		return false
 	}
-	if backup != nil {
-		var previous map[string]any
-		if json.Unmarshal(backup, &previous) == nil {
-			if theirs, ok := previous["statusLine"]; ok {
-				settings["statusLine"] = theirs
-				return true
+	prev, from, _ := previousStatusLine(settingsPath, binary)
+	switch {
+	case prev != nil:
+		settings["statusLine"] = prev
+	case from == "" && wrapped:
+		settings["statusLine"] = unwrappedStatusLine(existing, w)
+	default:
+		delete(settings, "statusLine")
+	}
+	return true
+}
+
+// unwrappedStatusLine rebuilds the user's statusLine from our wrapped entry, for when no backup
+// survives to restore it from.
+func unwrappedStatusLine(existing map[string]any, w wrapSpec) map[string]any {
+	out := map[string]any{}
+	for k, v := range existing {
+		out[k] = v
+	}
+	out["type"] = "command"
+	out["command"] = w.Command
+	delete(out, "refreshInterval")
+	if w.Every > 0 {
+		out["refreshInterval"] = w.Every
+	}
+	return out
+}
+
+// previousStatusLine finds the user's own statusLine in the settings backups.
+//
+// It walks them newest first and skips every one whose statusLine is the governor's, because
+// an install that only rewrote our own entry (an upgrade) also leaves a backup. The first
+// backup with a statusLine that is not ours holds theirs, and it is returned with its path and
+// bytes, as it was. The first backup with no statusLine at all means they had none: nil, with that path.
+// No backup, or none readable: nil and "".
+func previousStatusLine(settingsPath, binary string) (any, string, []byte) {
+	matches, err := filepath.Glob(settingsPath + governorBackupGlob)
+	if err != nil {
+		return nil, "", nil
+	}
+	sort.Strings(matches)
+	for i := len(matches) - 1; i >= 0; i-- {
+		raw, err := os.ReadFile(matches[i])
+		if err != nil {
+			continue
+		}
+		var m map[string]any
+		if len(bytes.TrimSpace(raw)) > 0 && json.Unmarshal(raw, &m) != nil {
+			continue
+		}
+		sl, has := m["statusLine"]
+		if !has {
+			return nil, matches[i], raw
+		}
+		if slm, ok := sl.(map[string]any); ok {
+			cmd, _ := slm["command"].(string)
+			if _, _, ours := parseGovernorStatusline(cmd, binary); ours {
+				continue
 			}
 		}
+		// Not ours, object or not: theirs, given back as it was.
+		return sl, matches[i], raw
 	}
-	delete(settings, "statusLine")
-	return true
+	return nil, "", nil
+}
+
+// previousStatusLineBackup is the path and bytes of the backup previousStatusLine settles on.
+func previousStatusLineBackup(settingsPath, binary string) (string, []byte) {
+	_, path, raw := previousStatusLine(settingsPath, binary)
+	return path, raw
 }
 
 // removeLink removes the PATH symlink, and only when it is ours.
@@ -1522,21 +1630,99 @@ func loadSettings(path string) ([]byte, map[string]any, error) {
 	return raw, settings, nil
 }
 
-// mergeStatusLine sets the statusLine key and reports whether anything changed.
+// mergeStatusLine sets the statusLine key and reports whether anything changed, with a note for
+// the report when a status line of the user's was kept.
 //
-// A statusLine that belongs to someone else is REPLACED, and the backup is what makes that
-// acceptable: uninstall puts theirs back byte-for-byte. There is only one status line, so
-// there is no merge to do — either the governor renders it or something else does, and a
-// user who ran install asked for the former.
-func mergeStatusLine(settings map[string]any, binary string) bool {
+// A statusLine that belongs to someone else is WRAPPED, not replaced (GOV-B69): install writes
+// `<binary> statusline --wrap '<their command>'`, which runs theirs and prints the governor's
+// line under it (statusline_wrap.go). Their other keys (padding and the like) are kept; the
+// refreshInterval becomes ours, and theirs is carried in the command as --wrap-every, so their
+// command still runs no more often than it did.
+//
+// One that cannot be run that way, because it is not a plain shell command, is replaced as
+// before, and the note says so. Uninstall puts it back from the backup either way.
+//
+// AN UPGRADE RE-WRAPS. A governor from before this story replaced the user's line outright, so
+// on those machines the statusLine is our plain entry and theirs survives only in a settings
+// backup. previous finds it there, and it is wrapped back in: the person who installed then
+// lost their line is the person this story is for. Someone who later chose the governor's line
+// alone can say so with --no-statusline, or by editing the key, which install then leaves be.
+func mergeStatusLine(settings map[string]any, binary string, previous func() (map[string]any, string)) (bool, string) {
 	want := statusLineSetting(binary)
-	if existing, ok := settings["statusLine"].(map[string]any); ok {
-		if sameStatusLine(existing, want) {
-			return false
+	note := ""
+	existing, isMap := settings["statusLine"].(map[string]any)
+	var theirs map[string]any
+	if isMap {
+		cmd, _ := existing["command"].(string)
+		w, wrapped, ours := parseGovernorStatusline(cmd, binary)
+		switch {
+		case ours && wrapped:
+			want = wrappedStatusLineSetting(binary, w, existing)
+		case ours:
+			if prev, from := previous(); prev != nil {
+				if pcmd, _ := prev["command"].(string); strings.TrimSpace(pcmd) != "" {
+					theirs = prev
+					note = "your previous status line, from " + filepath.Base(from) + ", now runs above the governor's"
+				}
+			}
+		default:
+			theirs = existing
+			note = "yours is kept and runs above the governor's"
+		}
+	} else if _, present := settings["statusLine"]; present {
+		note = "replaced a statusLine that is not an object; uninstall restores it"
+	}
+	if theirs != nil {
+		if w, ok := wrapSpecFrom(theirs); ok {
+			want = wrappedStatusLineSetting(binary, w, theirs)
+		} else {
+			note = "replaced yours, which is not a plain shell command and cannot run under the governor's; uninstall restores it"
 		}
 	}
+	if isMap && sameStatusLine(existing, want) {
+		return false, ""
+	}
 	settings["statusLine"] = want
-	return true
+	return true, note
+}
+
+// wrapSpecFrom reads a user's statusLine as something the governor can run. It must be a plain
+// shell command: Claude Code also accepts an exec form ("args") and a choice of shell, and
+// neither is a string /bin/sh -c can run as Claude Code would have.
+func wrapSpecFrom(sl map[string]any) (wrapSpec, bool) {
+	if t, ok := sl["type"]; ok && t != "command" {
+		return wrapSpec{}, false
+	}
+	if _, ok := sl["args"]; ok {
+		return wrapSpec{}, false
+	}
+	if sh, ok := sl["shell"]; ok && sh != "bash" {
+		return wrapSpec{}, false
+	}
+	cmd, _ := sl["command"].(string)
+	if strings.TrimSpace(cmd) == "" {
+		return wrapSpec{}, false
+	}
+	w := wrapSpec{Command: cmd}
+	if f, ok := sl["refreshInterval"].(float64); ok && f > 0 {
+		w.Every = int(math.Ceil(f))
+	}
+	return w, true
+}
+
+// wrappedStatusLineSetting is the statusLine install writes for a wrapped user status line:
+// ours, with every key of theirs that is not about what runs or how often.
+func wrappedStatusLineSetting(binary string, w wrapSpec, theirs map[string]any) map[string]any {
+	out := statusLineSetting(binary)
+	for k, v := range theirs {
+		switch k {
+		case "type", "command", "refreshInterval", "shell", "args":
+			continue
+		}
+		out[k] = v
+	}
+	out["command"] = wrappedStatuslineCommand(binary, w)
+	return out
 }
 
 // sameStatusLine reports whether a statusLine already in settings.json is the one install
@@ -1562,30 +1748,47 @@ func sameStatusLine(existing, want map[string]any) bool {
 }
 
 // isGovernorStatuslineCommand reports whether a statusLine command is one install wrote.
+func isGovernorStatuslineCommand(cmd, binary string) bool {
+	_, _, ours := parseGovernorStatusline(cmd, binary)
+	return ours
+}
+
+// parseGovernorStatusline reads a statusLine command: whether install wrote it, and if it wraps
+// a user's status line (GOV-B69), what that is.
 //
 // Keyed on the binary's NAME plus the subcommand rather than on an exact path, for the
 // reason trace_install.go gives at isTraceCommand: the path is not stable across release
 // artefacts, a relocated install or a test build, and a match on one exact string leaves a
 // statusLine permanently unremovable — which is the residue a reversible install exists to
-// prevent.
-func isGovernorStatuslineCommand(cmd, binary string) bool {
+// prevent. The wrapped form is read strictly, quoting included (parseWrapTail): an entry
+// install did not write in exactly that shape is not ours.
+func parseGovernorStatusline(cmd, binary string) (w wrapSpec, wrapped, ours bool) {
 	cmd = strings.TrimSpace(cmd)
 	if cmd == "" {
-		return false
+		return wrapSpec{}, false, false
 	}
-	if cmd == strings.TrimSpace(binary)+" statusline" {
-		return true
+	i := strings.Index(cmd, " statusline")
+	if i < 0 {
+		return wrapSpec{}, false, false
 	}
-	if !strings.HasSuffix(cmd, " statusline") {
-		return false
+	prefix, tail := strings.TrimSpace(cmd[:i]), cmd[i+len(" statusline"):]
+	if tail != "" {
+		if w, wrapped = parseWrapTail(tail); !wrapped {
+			return wrapSpec{}, false, false
+		}
 	}
-	prefix := strings.TrimSpace(strings.TrimSuffix(cmd, " statusline"))
+	if prefix == strings.TrimSpace(binary) {
+		return w, wrapped, true
+	}
 	// A compound shell command that merely mentions our subcommand is not our entry, and
 	// deleting it would be deleting something that works.
 	if prefix == "" || strings.ContainsAny(prefix, "#;&|") {
-		return false
+		return wrapSpec{}, false, false
 	}
-	return isGovernorBinary(prefix)
+	if !isGovernorBinary(prefix) {
+		return wrapSpec{}, false, false
+	}
+	return w, wrapped, true
 }
 
 // newestGovernorBackup returns the path and bytes of the most recent backup, or nil.

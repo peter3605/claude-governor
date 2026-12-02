@@ -338,12 +338,12 @@ func TestUninstallRestoresTheUsersSettingsBytes(t *testing.T) {
 
 	installOK(t)
 
-	// While installed, the user's own statusLine is replaced by ours — that is what they
-	// asked for — and their own hooks are untouched.
+	// While installed, the user's own statusLine runs under ours (GOV-B69), and their own
+	// hooks are untouched.
 	during := readJSON(t, p.settings)
 	statusLine, _ := during["statusLine"].(map[string]any)
-	if cmd, _ := statusLine["command"].(string); !strings.HasSuffix(cmd, " statusline") {
-		t.Errorf("installed statusLine command is %q, want the governor's", cmd)
+	if cmd, _ := statusLine["command"].(string); !strings.HasSuffix(cmd, " statusline --wrap '~/bin/my-own-statusline.sh'") {
+		t.Errorf("installed statusLine command is %q, want the governor's wrapping theirs", cmd)
 	}
 	if _, ok := during["hooks"]; !ok {
 		t.Error("install removed the user's own hooks from settings.json")
@@ -1291,6 +1291,31 @@ func TestDoctorPassesEveryCheckAfterAnInstall(t *testing.T) {
 	}
 }
 
+// An install that leaves the statusLine to the user (--no-statusline, GOV-B69) is not a broken
+// one, and doctor must not say it is. Their own line stays in settings.json throughout.
+func TestDoctorDoesNotFailAnInstallWithoutTheStatusLine(t *testing.T) {
+	p := stagedHome(t)
+	mkdirAll(t, filepath.Dir(p.settings))
+	writeFileT(t, p.settings, theirStatusLine)
+
+	t.Cleanup(func() { runReal(t, p, "uninstall", "--purge") })
+	code, stdout, stderr := runReal(t, p, "install", "--no-statusline")
+	if code != 0 {
+		t.Fatalf("governor install --no-statusline: exit %d\nstdout: %s\nstderr: %s", code, stdout, stderr)
+	}
+	code, out, _ := runReal(t, p, "doctor")
+	if code != 0 && code != doctorExitUnverified {
+		t.Errorf("governor doctor: exit %d after install --no-statusline, want 0 or %d\n%s",
+			code, doctorExitUnverified, out)
+	}
+	if strings.Contains(out, "FAIL") {
+		t.Errorf("governor doctor reported a failure after install --no-statusline:\n%s", out)
+	}
+	if got := readFileT(t, p.settings); got != theirStatusLine {
+		t.Errorf("settings.json changed under --no-statusline: %q", got)
+	}
+}
+
 // install ends by running doctor, and fails when doctor does (GOV-22).
 //
 // The gap this closes: every file can land, the daemon can be started, and the machine can
@@ -1705,5 +1730,163 @@ func TestSectionThirteenThreeNamesTheTraceLog(t *testing.T) {
 		if !strings.Contains(string(b), row) {
 			t.Errorf("design.md §13.3 has no row starting %q", row)
 		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// the user's own status line (GOV-B69)
+// ---------------------------------------------------------------------------
+
+const theirStatusLine = `{
+  "statusLine": {
+    "type": "command",
+    "command": "~/bin/my-own-statusline.sh",
+    "padding": 1
+  }
+}
+`
+
+func installedStatusLine(t *testing.T, p paths) map[string]any {
+	t.Helper()
+	sl, ok := readJSON(t, p.settings)["statusLine"].(map[string]any)
+	if !ok {
+		t.Fatal("no statusLine in settings.json")
+	}
+	return sl
+}
+
+// Install keeps the user's line, runs it under ours, keeps their other keys, and says so.
+func TestInstallWrapsTheUsersStatusLine(t *testing.T) {
+	p := stagedHome(t)
+	mkdirAll(t, filepath.Dir(p.settings))
+	writeFileT(t, p.settings, theirStatusLine)
+
+	out := installOK(t)
+
+	sl := installedStatusLine(t, p)
+	cmd, _ := sl["command"].(string)
+	if want := p.binary + " statusline --wrap '~/bin/my-own-statusline.sh'"; cmd != want {
+		t.Errorf("statusLine command is %q, want %q", cmd, want)
+	}
+	if sl["padding"] != float64(1) {
+		t.Errorf("their padding was dropped: %v", sl)
+	}
+	if !strings.Contains(out, "yours is kept") {
+		t.Errorf("install did not say it kept their status line:\n%s", out)
+	}
+}
+
+// --no-statusline touches nothing in settings.json, and uninstall still comes out clean.
+func TestNoStatuslineLeavesTheKeyAlone(t *testing.T) {
+	for _, settings := range []string{theirStatusLine, ""} {
+		p := stagedHome(t)
+		if settings != "" {
+			mkdirAll(t, filepath.Dir(p.settings))
+			writeFileT(t, p.settings, settings)
+		}
+		before := snapshot(t, p.home)
+
+		out := installOK(t, "--no-statusline")
+		if !strings.Contains(out, "--no-statusline") {
+			t.Errorf("install did not report the statusLine as left alone:\n%s", out)
+		}
+		got, _ := os.ReadFile(p.settings)
+		if string(got) != settings {
+			t.Errorf("settings.json changed under --no-statusline:\n got: %q\nwant: %q", got, settings)
+		}
+
+		uninstallOK(t)
+		if diff := diffSnapshots(before, snapshot(t, p.home)); len(diff) > 0 {
+			t.Errorf("not byte-identical after uninstall:\n  %s", strings.Join(diff, "\n  "))
+		}
+	}
+}
+
+// A machine upgraded from a governor that replaced the user's line gets theirs back, wrapped,
+// from the backup, and uninstall afterwards still restores their original bytes.
+func TestUpgradeRewrapsAStatusLineAnOlderInstallReplaced(t *testing.T) {
+	p := stagedHome(t)
+	mkdirAll(t, filepath.Dir(p.settings))
+	writeFileT(t, p.settings, theirStatusLine)
+
+	// What an older install left: their file in a backup, our plain line in settings.json.
+	writeFileT(t, backupName(p.settings, time.Now().Add(-time.Hour)), theirStatusLine)
+	settings := readJSON(t, p.settings)
+	settings["statusLine"] = statusLineSetting(p.binary)
+	writeJSON(t, p.settings, settings)
+
+	out := installOK(t)
+	cmd, _ := installedStatusLine(t, p)["command"].(string)
+	if !strings.HasSuffix(cmd, " statusline --wrap '~/bin/my-own-statusline.sh'") {
+		t.Errorf("upgrade left statusLine %q, want theirs wrapped back in", cmd)
+	}
+	if !strings.Contains(out, "your previous status line") {
+		t.Errorf("install did not say where their line came from:\n%s", out)
+	}
+
+	uninstallOK(t)
+	if got, _ := os.ReadFile(p.settings); string(got) != theirStatusLine {
+		t.Errorf("after uninstall settings.json is %q, want their original", got)
+	}
+}
+
+// A backup newer than theirs that holds only our own line (an upgrade rewrote our entry) is
+// skipped: uninstall restores theirs, not a governor line pointing at a deleted binary.
+func TestUninstallSkipsBackupsThatHoldOurOwnLine(t *testing.T) {
+	p := stagedHome(t)
+	mkdirAll(t, filepath.Dir(p.settings))
+	writeFileT(t, p.settings, theirStatusLine)
+	installOK(t)
+
+	// A later upgrade's backup: our wrapped line, written a second after the first backup.
+	current, _ := os.ReadFile(p.settings)
+	writeFileT(t, backupName(p.settings, time.Now().Add(time.Hour)), string(current))
+
+	uninstallOK(t)
+	if got, _ := os.ReadFile(p.settings); string(got) != theirStatusLine {
+		t.Errorf("after uninstall settings.json is %q, want their original", got)
+	}
+}
+
+// With every backup gone, a wrapped line still gives theirs back, from its own text.
+func TestUninstallUnwrapsWithoutABackup(t *testing.T) {
+	p := stagedHome(t)
+	mkdirAll(t, filepath.Dir(p.settings))
+	writeFileT(t, p.settings, `{"statusLine":{"type":"command","command":"my.sh","refreshInterval":10}}`)
+	installOK(t)
+
+	matches, _ := filepath.Glob(p.settings + governorBackupGlob)
+	for _, m := range matches {
+		os.Rename(m, filepath.Join(t.TempDir(), filepath.Base(m)))
+	}
+	if cmd, _ := installedStatusLine(t, p)["command"].(string); !strings.Contains(cmd, "--wrap-every 10 --wrap 'my.sh'") {
+		t.Fatalf("install did not carry their interval: %q", cmd)
+	}
+
+	uninstallOK(t)
+	sl := installedStatusLine(t, p)
+	if sl["command"] != "my.sh" || sl["refreshInterval"] != float64(10) {
+		t.Errorf("uninstall without a backup left %v, want their command and interval", sl)
+	}
+}
+
+// A status line that is not a plain shell command cannot run under ours: it is replaced as
+// before, the report says so, and uninstall restores it.
+func TestInstallReplacesAStatusLineItCannotWrap(t *testing.T) {
+	const execForm = `{"statusLine":{"type":"command","command":"node","args":["sl.js"]}}`
+	p := stagedHome(t)
+	mkdirAll(t, filepath.Dir(p.settings))
+	writeFileT(t, p.settings, execForm)
+
+	out := installOK(t)
+	if cmd, _ := installedStatusLine(t, p)["command"].(string); cmd != p.binary+" statusline" {
+		t.Errorf("statusLine command is %q, want the governor's plain line", cmd)
+	}
+	if !strings.Contains(out, "cannot run under the governor's") {
+		t.Errorf("install did not say it replaced theirs:\n%s", out)
+	}
+	uninstallOK(t)
+	if got, _ := os.ReadFile(p.settings); string(got) != execForm {
+		t.Errorf("after uninstall settings.json is %q, want %q", got, execForm)
 	}
 }

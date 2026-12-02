@@ -65,6 +65,25 @@ The status line is one line at the bottom of each session window. Install writes
 `statusLine` key of your `~/.claude/settings.json` and backs up whatever was there before. It
 always shows exactly one of four states.
 
+**If you already had a status line, it is kept.** Install wraps it: your command still runs,
+with the same input, and the governor's line appears on a line of its own under your output.
+Your command runs only when something in the session changes, or at your own
+`refreshInterval` if you set one, not every time the governor refreshes. It has one second
+to answer. If it fails or hangs, only the governor's line shows (or your last output, after a
+timeout). A status line written as a program with `args`, or with a non-bash `shell`, cannot be
+run this way and is replaced instead. Install says which happened, and uninstall puts yours
+back either way.
+
+**To place the governor's part yourself,** install with `governor install --no-statusline`,
+which leaves the `statusLine` key alone. Then call `governor statusline` from your own script,
+passing on the JSON your script received on stdin:
+
+```sh
+input=$(cat)
+echo "my part"
+printf '%s' "$input" | governor statusline
+```
+
 ### Governed: the slot count
 
 ```
@@ -473,8 +492,8 @@ recorded on disk.
 ## Uninstalling
 
 Whichever route you installed by, `governor uninstall` removes what `governor install` wrote:
-the plugin tree, the `statusLine` it merged into `~/.claude/settings.json` (your previous value
-is restored, byte for byte), the daemon and its socket. `--purge` also removes the calibrated
+the plugin tree, the `statusLine` it merged into `~/.claude/settings.json` (your previous value,
+wrapped or replaced, is restored byte for byte), the daemon and its socket. `--purge` also removes the calibrated
 config, the first-run marker and the trace log (`samples.jsonl` and its rotated siblings, at
 most about 32 MiB), which are otherwise kept. A plain uninstall names the trace log files it
 kept and their sizes. The full list of

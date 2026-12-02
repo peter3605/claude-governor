@@ -2810,6 +2810,7 @@ claude-governor/                  the repo
 
 state  → ~/.claude/governor/      sock, daemon.pid, daemon.log, daemon.log.1, daemon.start, statusline.json,
                                   statusline.json.*, rate_limits.json, rate_limits.json.*,
+                                  statusline-wrapped.json, statusline-wrapped.json.*,
                                   onboarded, surface.json, surface.json.tmp,
                                   hooks-history.json, hooks-history.json.tmp,
                                   config.json, samples.jsonl, samples.jsonl.1,
@@ -3801,7 +3802,7 @@ Uninstall is only verifiable if this list is exhaustive, so it is normative.
 | `~/.claude/skills/build-governor/skills/heavy-build/SKILL.md` (the advice's detail, section 8) | install | uninstall |
 | `~/.claude/skills/build-governor/bin/governor` | install, copied from the running binary | uninstall |
 | `~/.claude/skills/` | install, only if absent | uninstall, only if it empties |
-| `~/.claude/settings.json` (`statusLine` key only) | install, merged | uninstall, previous value restored from backup |
+| `~/.claude/settings.json` (`statusLine` key only) | install, merged: a status line of the user's is **wrapped**, not replaced (GOV-B69, below); `--no-statusline` leaves the key untouched | uninstall, previous value restored from backup |
 | `~/.claude/settings.json.governor-backup-<ts>` | install, only when a settings file existed | uninstall, unless `--keep-backup` |
 | `~/.local/bin/governor` | install, **only if `~/.local/bin` already exists**, nothing else is at that name, **and no other `governor` is on `PATH`** (GOV-45); a link of ours found while another one is on `PATH` is removed by install | uninstall, only if it still links to our binary |
 | `~/.claude/governor/sock` | daemon | uninstall |
@@ -3812,6 +3813,8 @@ Uninstall is only verifiable if this list is exhaustive, so it is normative.
 | `~/.claude/governor/statusline.json.*` | `statusline`, staging the file above before the rename | uninstall, **by pattern** — see below |
 | `~/.claude/governor/rate_limits.json` | `statusline`, after the line is printed, when the payload carried `rate_limits` and the directory already exists (GOV-B57) | uninstall |
 | `~/.claude/governor/rate_limits.json.*` | `statusline`, staging the file above before the rename | uninstall, **by pattern** |
+| `~/.claude/governor/statusline-wrapped.json` | `statusline --wrap`, after the line is printed, when the directory already exists: each session's last output from the user's own status line, at most 32 sessions (GOV-B69) | uninstall |
+| `~/.claude/governor/statusline-wrapped.json.*` | `statusline --wrap`, staging the file above before the rename | uninstall, **by pattern** |
 | `~/.claude/governor/daemon.start` | the gate, when it lazily starts a daemon and the directory already exists | uninstall |
 | `~/.claude/governor/onboarded` | `session start`, only in the fallback below, and only when the directory already exists | uninstall |
 | `~/.claude/governor/surface.json` | daemon, when it first sees a spawn tool name it has not recorded for that Claude Code version (GOV-30) | uninstall |
@@ -3909,9 +3912,35 @@ it added" and "removes things it did not":
   uninstall has nothing further to remove. It is stated rather than left silent because this
   table is what makes uninstall verifiable: "a check was added and this list did not change"
   is a fact a reader has to be able to confirm without re-reading the check.
-- **The `statusLine` value is restored, not deleted.** There is only one status line, so
-  install *replaces* whatever was there; uninstall's job is to undo a replacement, and the
-  backup is the only record of the previous value. When install found no settings file at all
+- **An existing status line is kept, under ours (GOV-B69).** There is only one `statusLine`
+  key, so before GOV-B69 install *replaced* whatever was there and the user lost their own line
+  for as long as the governor was installed. Install now rewrites theirs as
+  `<binary> statusline [--wrap-every N] --wrap '<their command>'`. That runs their command
+  through `/bin/sh -c`, as Claude Code does (hook-surface.md §14.5), with the same stdin, and
+  prints its output above the governor's line. Their other keys (`padding` and the like) are
+  kept. `refreshInterval` becomes ours, and theirs is carried as `--wrap-every`.
+  - **Their command is not run on every governor refresh.** Its output is cached per session in
+    `statusline-wrapped.json`, and it runs again only when the payload changes, ignoring
+    `cost.total_duration_ms`, the one field an idle refresh moves (§14.5), or once their own
+    `refreshInterval` has passed. So it runs about as often as it did before install.
+  - **It cannot cost the governor's line.** It gets 1 s, half our refresh interval and under
+    Claude Code's abort at the next refresh (§14.4), in its own process group, which is killed
+    on a timeout or when Claude Code stops us. A command that fails or prints something that is
+    not a status line (not UTF-8, a NUL, more than 16 KiB) shows nothing. One that times out
+    shows its last cached output. Either way the governor's line is printed.
+  - **What is not wrapped.** A status line in the exec form (`args`), or with a `shell` other
+    than bash, is not a string `/bin/sh -c` can run as Claude Code would. Install replaces it as
+    before and says so.
+  - **An upgrade re-wraps.** On a machine where an older install replaced the user's line, theirs
+    is found in the newest backup whose `statusLine` is not ours, and is wrapped back in.
+  - **`--no-statusline`** leaves the key exactly as it is. `governor statusline` prints only the
+    governor's line, so a user can call it from their own script, passing on the stdin it got.
+- **The `statusLine` value is restored, not deleted.** Uninstall's job is to undo a wrap or a
+  replacement. The previous value comes from the newest backup whose `statusLine` is not the
+  governor's, since an upgrade that rewrote only our own entry also leaves a backup, and
+  restoring that one would put back a line pointing at a deleted binary. A backup with no
+  `statusLine` means there was none, and the key goes. With no backup left at all, a wrapped
+  entry gives back the user's command from its own text. When install found no settings file at all
   it writes no backup — and uninstall then removes the file it created rather than leaving an
   empty `{}` behind.
 

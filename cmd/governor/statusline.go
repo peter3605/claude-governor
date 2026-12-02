@@ -191,7 +191,11 @@ type cachedStatus struct {
 	Self *selfBuild `json:"self,omitempty"`
 }
 
-func runStatusline(_ []string, stdout, stderr io.Writer) int {
+func runStatusline(args []string, stdout, stderr io.Writer) int {
+	// A user's own status line runs first, above ours (GOV-B69, statusline_wrap.go).
+	if w, ok := parseWrapArgs(args); ok {
+		return runWrappedStatusline(w, stdout, stderr)
+	}
 	return statuslineCommand(os.Stdin, stdout, stderr, transport.Dial{}, statuslineBudget, terminalWidth())
 }
 
