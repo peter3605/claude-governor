@@ -3579,6 +3579,20 @@ rather than implementation:
   has not spawned anything yet, so `spawn` is legitimately unconfirmed at the moment install
   finishes; failing there would put a red line in front of every first run, which is how a red
   line comes to mean nothing.
+
+  **Nor does a session that was open before the gate existed fail an install** (GOV-B70).
+  Most people install with Claude Code open, and every such session is ungoverned and stays
+  so until restarted — but it could not have loaded hooks that did not exist yet, so it is
+  not a fault in the install. Measured 2026-12-02 in a scratch HOME with one session open:
+  install printed `FAIL sessions`, "this machine is not governing anything yet", and exited
+  1, and so did `install.sh`, which execs it. Install's own report now shows that finding as
+  a **warning** naming each such session, ends with "The install is complete" and the one
+  instruction (restart them), and exits 0 when that was the only failure. It applies only
+  when every ungoverned session is one that started before the hooks history's unseeded
+  first entry; a session whose SessionStart should have arrived and did not still FAILs,
+  install included, and so does any other failing check. **`governor doctor` run on its own
+  is unchanged**: it still FAILs and exits 1 while any such session runs, because that is
+  GOV-29's whole finding.
 - **It reads every file that can hold one.** `~/.claude/settings.json`,
   `~/.claude/skills/claude-governor/hooks/hooks.json` — where GOV-21's installer actually
   writes them — and `~/.claude/plugins/claude-governor/hooks/hooks.json`, the directory 13.3
