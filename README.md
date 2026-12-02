@@ -75,8 +75,8 @@ after backing it up, and starts the daemon. A status line you already have is ke
 first and the governor's line goes under it (`--no-statusline` leaves the key alone; see
 [the guide](docs/guide.md#reading-the-status-line)). It prints every path it touched. **Claude Code binds
 hooks when a session starts, so every session you already have open stays ungoverned until you
-restart it** — install counts them and names them, and `governor doctor` fails while any of them
-is still running.
+restart it** — install names them and still exits 0, since they are not a fault in the install,
+and `governor doctor` fails while any of them is still running.
 
 **Through the Claude Code plugin marketplace**, once the binary is installed by either route
 above:

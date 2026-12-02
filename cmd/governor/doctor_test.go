@@ -231,7 +231,13 @@ func doctor(t *testing.T) (int, map[string]line, string) {
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"doctor"}, &stdout, &stderr)
 	out := stdout.String()
+	return code, parseReport(t, out, stderr.String()), out
+}
 
+// parseReport reads doctor's findings out of whatever printed them: doctor itself, or the
+// report at the end of `governor install`.
+func parseReport(t *testing.T, out, stderr string) map[string]line {
+	t.Helper()
 	found := map[string]line{}
 	var order []string
 	for _, raw := range strings.Split(out, "\n") {
@@ -257,9 +263,9 @@ func doctor(t *testing.T) (int, map[string]line, string) {
 		order = append(order, m[2])
 	}
 	if len(found) == 0 {
-		t.Fatalf("doctor printed no findings (stderr: %s)\n%s", stderr.String(), out)
+		t.Fatalf("doctor printed no findings (stderr: %s)\n%s", stderr, out)
 	}
-	return code, found, out
+	return found
 }
 
 // want asserts one check's state, and returns its line for further assertions.

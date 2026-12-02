@@ -664,8 +664,25 @@ func calibrateDuringInstall(noProbe bool, stdout, stderr io.Writer) {
 // user got what they asked for.
 func verifyInstall(stdout, stderr io.Writer) int {
 	fmt.Fprintln(stdout, "\n--- governor doctor ---")
-	code := runDoctor(nil, stdout, stderr)
+	d := &diagnosis{}
+	d.run()
+	open := d.acceptSessionsOpenBeforeInstall()
+	code := d.report(stdout)
+	// restart is said last, after every other closing line, because it is the one thing left
+	// for the person to do and the last line is the one that gets read.
+	restart := func() {
+		if len(open) > 0 {
+			fmt.Fprintf(stdout, "\nRestart %s to govern %s.\n"+
+				"Hooks are bound when a session starts, so an open session never picks them up;\n"+
+				"nothing else needs fixing.\n",
+				pluralSessions(open), pronounFor(open))
+		}
+	}
 	if code == 0 {
+		if len(open) > 0 {
+			fmt.Fprintln(stdout, "\nThe install is complete.")
+			restart()
+		}
 		return 0
 	}
 	// A check that could not verify is not a failed install, and install must not exit
@@ -678,11 +695,67 @@ func verifyInstall(stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "themselves — each says what it could not see and what, if anything, to do")
 		fmt.Fprintln(stdout, "about it. On most machines the spawn check settles the first time you")
 		fmt.Fprintln(stdout, "run a subagent. Re-run: governor doctor")
+		restart()
 		return 0
 	}
 	fmt.Fprintln(stdout, "\nThe files are installed, but this machine is not governing anything yet.")
 	fmt.Fprintln(stdout, "Fix what is named above, then run: governor doctor")
 	return code
+}
+
+// acceptSessionsOpenBeforeInstall restates the sessions check's failure as a warning when
+// every session it failed on was already open before the gate existed on this machine, and
+// returns those sessions. It returns nil, and changes nothing, otherwise.
+//
+// GOV-B70. Most people install with Claude Code open, and every session open at that moment
+// started before the hooks did. doctor fails on such a session, and standalone it is right
+// to: the session is ungoverned and a restart is the fix (GOV-29). But straight after install
+// it is not a fault in the install. Those sessions could not have loaded hooks that did not
+// exist yet, so install, and install.sh which execs it, exiting 1 told every such person
+// that "this machine is not governing anything yet" over a working install. Measured
+// 2026-12-02 in a scratch HOME with one session open: exit 1.
+//
+// Only govNeverLoaded qualifies. A session that started after the hooks and never
+// registered (govHookNeverArrived) is a hook that should have fired and did not, which is a
+// real fault on any run, install included, and keeps the failure. So does any other failing
+// check: this touches the sessions finding and nothing else, so a broken install still exits
+// non-zero, with the pre-install sessions shown as the warning they now are.
+//
+// The rest of the diagnosis is not loosened. doctor run on its own never calls this.
+func (d *diagnosis) acceptSessionsOpenBeforeInstall() []sessionVerdict {
+	if len(d.ungoverned) == 0 {
+		return nil
+	}
+	for _, v := range d.ungoverned {
+		if v.gov != govNeverLoaded {
+			return nil
+		}
+	}
+	for i := range d.findings {
+		f := &d.findings[i]
+		if f.name != "sessions" || f.state != fail {
+			continue
+		}
+		f.state = warn
+		f.fix = fmt.Sprintf("restart %s to govern %s — %s opened before this install, so %s could not have loaded the hooks",
+			pluralSessions(d.ungoverned), pronounFor(d.ungoverned), wasWere(d.ungoverned), pronounFor(d.ungoverned))
+		return d.ungoverned
+	}
+	return nil
+}
+
+func pronounFor(v []sessionVerdict) string {
+	if len(v) == 1 {
+		return "it"
+	}
+	return "them"
+}
+
+func wasWere(v []sessionVerdict) string {
+	if len(v) == 1 {
+		return "it was"
+	}
+	return "they were"
 }
 
 // planFile records what writeFile would do, without doing it.

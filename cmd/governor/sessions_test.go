@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -617,4 +619,95 @@ func TestOnlyInteractiveSessionsAreToldToRestart(t *testing.T) {
 			t.Errorf("install lost the interactive session too: %q", got)
 		}
 	})
+}
+
+// verify runs the doctor report at the end of `governor install` against the world as it
+// stands, and parses it the way doctor's own tests do.
+func verify(t *testing.T) (int, map[string]line, string) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	code := verifyInstall(&stdout, &stderr)
+	out := stdout.String()
+	return code, parseReport(t, out, stderr.String()), out
+}
+
+// GOV-B70: an install done with Claude Code open is a complete install.
+//
+// Measured 2026-12-02 in a scratch HOME with one session open before the install: install
+// printed "FAIL sessions" and "this machine is not governing anything yet", and exited 1, so
+// install.sh, which execs it, did too. Those sessions could not have loaded hooks that did not
+// exist when they started. Install now names them with the one instruction that fixes them and
+// exits 0, and doctor run afterwards on the same machine still fails on them, as GOV-29 needs.
+func TestInstallWithSessionsAlreadyOpenExitsZeroAndNamesThem(t *testing.T) {
+	stageWorkingInstall(t)
+	t.Setenv(transport.EndpointEnv, machineWith(t, measuredMachine(),
+		measuredHooksInstalled, measuredDaemonStarted, ids(measuredGoverned)))
+
+	code, found, out := verify(t)
+	if code != 0 {
+		t.Fatalf("install exited %d with only pre-install sessions ungoverned, want 0:\n%s", code, out)
+	}
+	f := want(t, found, "sessions", "warn", out)
+	tail := out[strings.LastIndex(out, "checks"):]
+	for _, repo := range []string{"nightcrew", "muncheez", "concertFinder", "budgetr"} {
+		if !strings.Contains(f.fix, repo) {
+			t.Errorf("the sessions finding does not name %s: %q", repo, f.fix)
+		}
+		if !strings.Contains(tail, repo) {
+			t.Errorf("install's closing lines do not name %s:\n%s", repo, tail)
+		}
+	}
+	for _, repo := range []string{"claude-governor", "edgefinder-v2"} {
+		if strings.Contains(tail, repo) {
+			t.Errorf("install tells the user to restart %s, which is governed:\n%s", repo, tail)
+		}
+	}
+	if !strings.Contains(tail, "Restart") || !strings.Contains(tail, "The install is complete") {
+		t.Errorf("install's closing lines do not say it is complete and what to restart:\n%s", tail)
+	}
+	if strings.Contains(out, "not governing anything") {
+		t.Errorf("install still calls a working install broken:\n%s", out)
+	}
+
+	// Clause 3: doctor itself is not loosened. The same machine, asked directly, still fails.
+	dcode, dfound, dout := doctor(t)
+	if dcode != 1 {
+		t.Fatalf("standalone doctor exited %d on the same machine, want 1:\n%s", dcode, dout)
+	}
+	want(t, dfound, "sessions", "FAIL", dout)
+}
+
+// A real failure still fails the install, with the pre-install sessions beside it.
+func TestInstallWithARealFailureStillExitsNonZero(t *testing.T) {
+	w := stageWorkingInstall(t)
+	t.Setenv(transport.EndpointEnv, machineWith(t, measuredMachine(),
+		measuredHooksInstalled, measuredDaemonStarted, ids(measuredGoverned)))
+	w.writeConfig(fmt.Sprintf(`{"schema": %d}`, configSchemaVersion+1))
+
+	code, found, out := verify(t)
+	if code == 0 {
+		t.Fatalf("install exited 0 with a config it cannot read:\n%s", out)
+	}
+	want(t, found, "config", "FAIL", out)
+	want(t, found, "sessions", "warn", out)
+	if !strings.Contains(out, "not governing anything") {
+		t.Errorf("a broken install was not reported as one:\n%s", out)
+	}
+}
+
+// A session whose SessionStart should have arrived and did not is a fault on any run. It did
+// not predate the hooks, so install must not excuse it as one that did.
+func TestInstallDoesNotExcuseAHookThatNeverArrived(t *testing.T) {
+	stageWorkingInstall(t)
+	early := measuredGoverned[0].Started.Add(-time.Hour)
+	t.Setenv(transport.EndpointEnv, machineWith(t, measuredMachine(),
+		measuredHooksInstalled, early, nil))
+
+	code, found, out := verify(t)
+	if code == 0 {
+		t.Fatalf("install exited 0 over sessions whose SessionStart never arrived:\n%s", out)
+	}
+	if f := want(t, found, "sessions", "FAIL", out); !strings.Contains(f.detail, "SessionStart") {
+		t.Errorf("detail does not say what went wrong: %q", f.detail)
+	}
 }

@@ -186,6 +186,9 @@ type diagnosis struct {
 	// strayMinAge overrides how old a foreign daemon must be before checkStrayDaemons reports
 	// it. Zero means strayMinimumAge, which is what every caller outside a test leaves it at.
 	strayMinAge time.Duration
+	// ungoverned are the live interactive sessions checkSessions failed on. Only install
+	// reads it, to decide whether that failure is one its own run could have prevented.
+	ungoverned []sessionVerdict
 }
 
 // doctorStatus is a status reply, plus the two fields an `unsupported_version` refusal
@@ -497,6 +500,9 @@ type sessionVerdict struct {
 	stat sessionStat
 	// why is the reason it is ungoverned, empty when it is governed.
 	why string
+	// gov is the verdict why was taken from. install reads it to tell a session that could
+	// not have loaded the gate from one whose hook should have arrived and did not.
+	gov governance
 }
 
 // label names a session in terms a person can act on. A bare UUID is not something anyone
@@ -585,6 +591,7 @@ func (d *diagnosis) checkSessions() {
 			// tell, and staying quiet about a real terminal session would lose the finding.
 			if g.ungoverned() && (s.Kind == "" || s.Kind == "interactive") {
 				v.why = g.why()
+				v.gov = g
 				ungoverned = append(ungoverned, v)
 			}
 		}
@@ -623,6 +630,7 @@ func (d *diagnosis) checkSessions() {
 		return
 	}
 
+	d.ungoverned = ungoverned
 	names := make([]string, 0, len(ungoverned))
 	for _, v := range ungoverned {
 		names = append(names, fmt.Sprintf("%s (%s)", v.label(), v.why))
