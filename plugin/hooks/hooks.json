@@ -1,0 +1,88 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "B=\"${CLAUDE_PLUGIN_DATA}/bin/governor\"; [ -x \"$B\" ] || exit 0; exec \"$B\" finish",
+            "type": "command"
+          }
+        ],
+        "matcher": "Bash"
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "command": "B=\"${CLAUDE_PLUGIN_DATA}/bin/governor\"; [ -x \"$B\" ] || exit 0; exec \"$B\" finish",
+            "type": "command"
+          }
+        ],
+        "matcher": "Bash"
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "B=\"${CLAUDE_PLUGIN_DATA}/bin/governor\"; [ -x \"$B\" ] || exit 0; exec \"$B\" gate",
+            "timeout": 30,
+            "type": "command"
+          }
+        ],
+        "matcher": "Agent|Task|SendMessage|Bash"
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "command": "B=\"${CLAUDE_PLUGIN_DATA}/bin/governor\"; [ -x \"$B\" ] || exit 0; exec \"$B\" session end",
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/governor\" session start",
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "command": "B=\"${CLAUDE_PLUGIN_DATA}/bin/governor\"; [ -x \"$B\" ] || exit 0; exec \"$B\" confirm",
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "command": "B=\"${CLAUDE_PLUGIN_DATA}/bin/governor\"; [ -x \"$B\" ] || exit 0; exec \"$B\" release",
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "command": "B=\"${CLAUDE_PLUGIN_DATA}/bin/governor\"; [ -x \"$B\" ] || exit 0; exec \"$B\" settle",
+            "type": "command"
+          }
+        ]
+      }
+    ]
+  }
+}

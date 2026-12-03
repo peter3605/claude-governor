@@ -8,12 +8,8 @@
   "plugins": [
     {
       "name": "build-governor",
-      "description": "Budgets subagent and build concurrency across every Claude Code session on this machine. Needs the governor binary first: brew install peter3605/claude-governor/governor && governor install.",
-      "source": {
-        "source": "command",
-        "command": "governor plugin-path",
-        "mode": "link"
-      },
+      "description": "Budgets subagent and build concurrency across every Claude Code session on this machine. Installing the plugin is the whole install: the first session downloads the governor binary, verified against the release's checksums.",
+      "source": "./plugin",
       "homepage": "https://peter3605.github.io/claude-governor/",
       "license": "MIT"
     }

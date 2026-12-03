@@ -850,6 +850,12 @@ func runDaemon(args []string, stdout, stderr io.Writer) int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// The daemon leaves when its binary does (binarywatch.go, GOV-B71).
+	ctx, leave := context.WithCancel(ctx)
+	defer leave()
+	if self, err := os.Executable(); err == nil {
+		go watchOwnBinary(ctx, binaryWatchInterval, self, stderr, leave)
+	}
 
 	d := newDaemon(*limit, logw)
 	// The one place the daemon is allowed to look at the real machine.

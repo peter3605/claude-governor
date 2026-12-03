@@ -57,8 +57,44 @@ The design, its invariants and the measurements behind every constant are in
 
 ## Install
 
-Any one of these. They all end in the same place: one plugin, `build-governor`, in
-`~/.claude/skills/build-governor/`, and one `governor` binary.
+**Inside Claude Code, the plugin is the whole install.** Two commands, nothing to install first:
+
+```sh
+claude plugin marketplace add peter3605/claude-governor
+claude plugin install build-governor@claude-governor
+```
+
+The plugin carries no binary, since Claude Code copies plugins from git. Its first session start
+downloads the `governor` release binary for your OS and architecture, checks it against that
+release's `checksums.txt`, and measures your hardware. The download runs in the background, so
+**the first session tells you it is not governed yet and the next one is.** A download that
+fails or does not verify installs nothing, lets every spawn and build through, and says why at
+the next session start. Sessions that were already open stay ungoverned until you restart them,
+since Claude Code binds hooks when a session starts.
+
+What this route does not give you:
+
+- **A status line.** A plugin cannot add one. To get the slot count under your prompt, add this
+  to `~/.claude/settings.json`:
+
+  ```json
+  "statusLine": {
+    "type": "command",
+    "command": "~/.claude/plugins/data/build-governor-claude-governor/bin/governor statusline",
+    "refreshInterval": 2
+  }
+  ```
+
+- **`governor` on your `PATH`.** `/build-governor:governor` shows the budget and overrides it
+  from inside a session. For the rest, run the binary by its path, for example
+  `~/.claude/plugins/data/build-governor-claude-governor/bin/governor doctor`.
+
+**Removing it:** `claude plugin uninstall build-governor@claude-governor` deletes the plugin and
+its binary, and the daemon exits by itself within ten seconds. What is left is the governor's
+state directory, its config, log and trace. `rm -rf ~/.claude/governor` removes that too.
+
+**Or install the binary first**, which also merges the status line for you and puts `governor` on
+your `PATH`. Either of these ends in `~/.claude/skills/build-governor/` and one `governor` binary:
 
 ```sh
 # the one-liner
@@ -78,19 +114,10 @@ hooks when a session starts, so every session you already have open stays ungove
 restart it** — install names them and still exits 0, since they are not a fault in the install,
 and `governor doctor` fails while any of them is still running.
 
-**Through the Claude Code plugin marketplace**, once the binary is installed by either route
-above:
-
-```sh
-claude plugin marketplace add peter3605/claude-governor
-claude plugin install build-governor@claude-governor
-```
-
-The marketplace entry does not carry a second copy of the plugin. It runs `governor
-plugin-path`, which points Claude Code at the tree `governor install` already wrote, so both
-registrations load the same files and the same binary and cannot double up. Claude Code asks
-you to approve that command once, **in your own terminal** — it refuses to accept one from inside
-a session.
+**Both at once is fine.** If you add the marketplace plugin on a machine that ran `governor
+install`, the plugin downloads nothing. It runs the binary `governor install` put there, so the
+hooks, the daemon and the status line stay one binary, and `governor install` keeps upgrading
+it. Claude Code loads one plugin per name, so the hooks run once.
 
 **It measures your machine before it checks anything.** `governor install` ends by running
 `governor calibrate`, which reads your core count, how many of them are performance cores where
@@ -157,9 +184,10 @@ the only evidence that exists, so the report is built to say when all it has is 
 **Removing it.** `governor uninstall` deletes the plugin, restores whatever `statusLine` you had
 before — byte for byte, formatting and key order included — stops the daemon and removes its
 socket. `--purge` also removes the config, the first-run notice marker and the sample log, which
-are otherwise kept. If you added the marketplace entry, run `claude plugin uninstall
-build-governor@claude-governor` first: that registration lives in Claude Code's own files, so
-`governor uninstall` names it rather than editing them.
+are otherwise kept. If you added the marketplace plugin, run `claude plugin uninstall
+build-governor@claude-governor` as well: that registration lives in Claude Code's own files, so
+`governor uninstall` names it rather than editing them, and until it is removed the plugin
+downloads its own binary at the next session start and keeps governing.
 
 Installing twice changes nothing the second time. The eight hooks live in the plugin's own
 `hooks/hooks.json`, so the only key touched in your `settings.json` is `statusLine`, and hooks

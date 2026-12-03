@@ -3219,3 +3219,164 @@ Four consequences.
 - What removes task files from disk, and when. The edgefinder files were gone within six days.
   A file removed before the reaper reads it is "not found", which is "alive", so the cost is the TTL.
 - Linux.
+
+## 31. The plugin as the whole install: a git copy that fetches its own binary (GOV-B71)
+
+§23.2 ruled a copy source out because `bin/governor` is in no repository. This section measures
+the case that ruling did not consider: a copy source whose tree carries a shim that downloads the
+release binary itself. **It works.** A copy source installs from inside a session with nothing to
+accept, a SessionStart hook can detach a download that outlives the hook and the session, and
+every other hook can run the downloaded binary through a guard that costs no process, because
+Claude Code already runs hook commands through `/bin/sh -c`. Two things do not come with it: a
+status line, and the binary on `PATH`.
+
+### 31.0 Provenance
+
+Claude Code **2.1.335**, 2026-12-02, macOS (Darwin 25.4.0), arm64. §31.1 to §31.5 ran under an
+**isolated HOME** in the session scratchpad: a probe plugin via `--plugin-dir`, a local-path
+marketplace holding the probe tree, and then this repository itself added as a local marketplace,
+so the tree measured in §31.3 is the committed `plugin/`. The download was the real v0.1.13
+release from GitHub. §31.4 drove a real TUI under a pty. §31.6 is six logged-in headless sessions
+under the real HOME with `--plugin-dir plugin/` and Haiku, $0.03 in total.
+
+### 31.1 A hook command is run by `/bin/sh -c`
+
+A SessionStart hook whose command echoed `$0`, `$$` and `$PPID` and ran `ps` on both, verbatim:
+
+```
+dollar0=/bin/sh pid=41771 ppid=41756 …
+41756 41755 claude -p hi --plugin-dir …/p1
+41771 41756 /bin/sh -c echo "dollar0=$0 pid=$$ ppid=$PPID root=${CLAUDE_PLUGIN_ROOT} …" >> …; … [ -x /nonexistent/governor ] && exec /nonexistent/governor x; echo guard-fell-through >> …
+guard-fell-through
+```
+
+The command string is handed to `/bin/sh -c` whole, so shell syntax in it is honoured and the
+shell is already paid for. **A guard written into the command, ending in `exec`, adds no
+process**: the shell tests a file and replaces itself with the binary. That is what keeps the
+gate's hot path Go and only Go on this route. The guard must exit 0 when the binary is absent,
+not with the `[ -x ]` test's 1: a non-zero hook is shown to the person as a hook error (§16.1).
+
+### 31.2 A detached child outlives the hook and the session, and has the network
+
+The hook ran `nohup <script> "$CLAUDE_PLUGIN_DATA" </dev/null >/dev/null 2>&1 &` and returned.
+The script slept 12 s, fetched `checksums.txt` from the v0.1.13 release with `curl`, and logged:
+
+```
+hook pgid=42017
+hook-returned
+bg-curl-ok        4
+bg-done pgid=42017 ppid=1
+```
+
+`claude -p` had exited 1 (not logged in) at +4 s. The child finished at +12 s, reparented to
+launchd, in the hook's process group, which Claude Code did not signal. So a download started on
+SessionStart sits outside every hook budget: the hook's own time is a `mkdir` and a fork. Neither
+the hook timeout nor `gateHookTimeout` bounds it, and it needs neither. `curl`'s own
+`--max-time 300` and a ten-minute stale-lock rule bound it instead. The SessionStart hook in the
+committed tree finished in **93 ms** in the logged-in run of §31.6, on the path where the binary
+was already present.
+
+### 31.3 A copy source installs from inside a session, and the whole route works
+
+A local-path marketplace whose entry is `"source": "./plugin"`, verbatim:
+
+```
+$ claude plugin marketplace add <repo>
+✔ Successfully added marketplace: claude-governor (declared in user settings)
+$ claude plugin install build-governor@claude-governor
+✔ Successfully installed plugin: build-governor@claude-governor (scope: user)
+```
+
+No prompt and no `--accept-command`. §23.3's refusal applies to command sources only.
+`installed_plugins.json` records `installPath`
+`~/.claude/plugins/cache/claude-governor/build-governor/0.1.13` and no `sourceProducerPath`, and
+`${CLAUDE_PLUGIN_DATA}` is `~/.claude/plugins/data/build-governor-claude-governor`, as §23.4 named it.
+
+The first session's SessionStart, from `stream-json`:
+
+```
+"stdout":"{\"systemMessage\":\"build-governor: downloading the governor binary (v0.1.13) in the background. This session is not governed; the next one will be.\"}\n","exit_code":0,"outcome":"success"
+```
+
+About a second later `${CLAUDE_PLUGIN_DATA}/bin/governor` was there, mode 755, its digest
+`690e94d1…7d00b4`, the `governor-darwin-arm64` line of the release's `checksums.txt`, and
+`governor version` printed `governor 0.1.13`. `curl` sets no quarantine attribute, so macOS ran
+it without a prompt. `calibrate --no-probe` had written `~/.claude/governor/config.json`. The
+second session's SessionStart was the binary's own `session start`: the onboarding notice and
+the standing advice. **`${CLAUDE_PLUGIN_DATA}` is substituted in `.mcp.json` args.** `claude mcp
+list` showed the server's argv with the real path in place of the variable, `✔ Connected`.
+
+A gate run as Claude Code runs it, `/bin/sh -c` on the committed guard, lazily started a daemon
+from the downloaded binary. With a build of this branch in its place, `doctor` passed every
+check that does not need a live session (§31.6 covers that).
+
+### 31.4 A plugin's own `settings.json` cannot set `statusLine`
+
+A probe plugin shipped `settings.json` with a `statusLine` that appended to a marker file, and a
+`subagentStatusLine`. The TUI ran for 12 s under a pty with `--setting-sources local`, so the
+user's own `statusLine` was not loaded. A control run set the same command through `--settings`.
+
+| Run | marker lines | status text in the pty capture |
+|---|---|---|
+| control, `--settings` | 1 | `CONTROL-SL` |
+| plugin `settings.json` | **0** (file never created) | none |
+
+The binary carries the string `Skipping subagentStatusLine execution - the plugin variables it
+needs aren't available: they are set only for the command a plugin's own settings.json
+supplies`, so `subagentStatusLine` is a key a plugin may set. `statusLine` is not. **A plugin-only
+install has no status line.** The user loses the slot count, `(1 yours)`, cpu and thermal on
+every prompt, and the `ungoverned - restart to enable` warning. The slash command's `status`
+still shows the budget, and the README gives the one `settings.json` entry that adds the line.
+
+### 31.5 `claude plugin uninstall` deletes the data directory, binary included
+
+```
+--keep-data          Preserve the plugin's persistent data directory
+                     (~/.claude/plugins/data/{id}/)
+```
+
+After a plain uninstall, `~/.claude/plugins/data/` was empty, and the cache directory remained, as
+§23.4 found. A daemon a gate had started from `${CLAUDE_PLUGIN_DATA}/bin/governor` did NOT stop:
+an unlinked executable runs on. `binarywatch.go` makes it notice. Measured: uninstall at
+23:40:04, then the daemon logged `exiting: its binary …/bin/governor was removed` at 23:40:13 and
+was gone, with `sock` and `daemon.pid` removed. `config.json`, `daemon.log` and `daemon.start`
+stayed in `~/.claude/governor/`.
+
+### 31.6 Logged in: the guard fires, and a second install is not a second binary
+
+Under the real HOME, which has a `governor install` tree and the old command-source marketplace
+entry, `--plugin-dir plugin/` made the committed tree the one that loaded:
+`Plugin "build-governor" from --plugin-dir overrides installed version`, with the skills-dir copy
+"Not loaded". The shim found the installed tree and made
+`~/.claude/plugins/data/build-governor-inline/bin/governor ->
+~/.claude/skills/build-governor/bin/governor`, downloading nothing. The session registered with
+the running daemon (`governor session: ok=true … in_use=1`). Asked to run `go build ./...`, the
+model's Bash call was **refused by the gate three times**: the machine's one build slot was held
+by another session's test run. The guard ran the gate on a real PreToolUse, end to end.
+
+**The MCP server: 5 `connected` of 6 sessions with the binary present, one `failed`, not
+explained.** The first session's server reported `failed` because the link was created during
+that session's own SessionStart. That is expected: the server starts beside the hook, not after
+it, so a first session never has the tool. The second session also reported `failed`, with the
+link already there. A probe `.mcp.json` logging its argv and environment then connected, and the
+unmodified tree connected in four further sessions. `--debug mcp` logged nothing about the
+server in any run. A failed advisory server degrades open, since the hooks still gate (design.md
+§8), so this is recorded rather than chased.
+
+### 31.7 Folded into design.md
+
+§13.2a now describes the plugin-only route, its guard, its shim and what it gives up. §13.3 gains
+a row for each file the shim writes and states that Claude Code, not `governor uninstall`,
+removes this route. `doctor` reads the git copy's `hooks.json` in place of the shadowed tree's.
+
+### 31.8 Still unmeasured
+
+- **Linux.** The shim is POSIX sh and was syntax-checked with `dash -n`, and its tests run on the
+  ubuntu CI job. A real Claude Code on Linux has not run it.
+- **`claude plugin marketplace add peter3605/claude-governor` over HTTPS without SSH keys**, as
+  in §23.9. Still the case that matters for a stranger.
+- **The upgrade path in a live session**: a version bump in `plugin.json` arriving through
+  `claude plugin marketplace update`, the shim downloading over a running daemon, and the daemon
+  making way. Each half is tested (`TestTheShimDownloadsVerifiesAndHandsOver`,
+  `TestTheDaemonLeavesWithItsBinary`), but the sequence has not run end to end.
+- **Why one session's MCP server failed with the binary present** (§31.6).

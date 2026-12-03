@@ -461,15 +461,22 @@ No current build writes one: it is a log from before the bound existed, set asid
 on it. Keep it, compress it or delete it, as you like. `governor uninstall --purge` removes it
 too.
 
-### The marketplace install says the command `is ignored inside a Claude Code session`
+### The marketplace plugin says it is downloading, or that the binary could not be installed
 
-The marketplace entry runs `governor plugin-path`, and Claude Code accepts a command like that
-only from a person in their own terminal, never from inside a session. That was measured on
-2.1.310 and 2.1.312
-([hook-surface.md §23.3](hook-surface.md#233-a-command-source-re-run-every-session-refused-inside-a-session)).
-Open a terminal outside Claude Code and run
-`claude plugin install build-governor@claude-governor` there. It shows the exact command and
-asks `[y/N]`.
+The plugin carries no binary. Its first session start downloads the release binary for your OS
+and architecture into `~/.claude/plugins/data/build-governor-claude-governor/bin/`, checks it
+against the release's `checksums.txt`, and that session stays ungoverned while it does
+([design.md §13.2a](design.md#132a-the-marketplace-route-and-why-the-plugin-is-build-governor)).
+Start a new session once it has finished, usually within seconds.
+
+If the session start says the binary **could not be installed**, the reason is in the message
+and in `fetch.err` in that directory: no network, a release that is not published yet, or a
+download that did not match its checksum. Nothing is installed in any of those cases, and every
+spawn and build goes through ungoverned. Each new session tries again.
+
+An older marketplace entry ran `governor plugin-path`, a command Claude Code accepts only from a
+person in their own terminal. If `claude plugin install` still shows a command and asks `[y/N]`,
+run `claude plugin marketplace update claude-governor` first.
 
 ### None of the above, or it refused something it should have allowed
 
@@ -542,8 +549,12 @@ governor uninstall
 brew uninstall governor        # if you installed the binary with Homebrew
 ```
 
-If you skip the first step, the leftover registration is harmless: with the tree gone,
-`governor plugin-path` finds nothing and the plugin does not load.
+If you skip the first step, the leftover plugin is not harmless: at the next session start it
+downloads its own binary and keeps governing. `governor uninstall` reminds you.
+
+If you installed only the marketplace plugin, the first line is all of it, and
+`rm -rf ~/.claude/governor` removes the state it leaves behind. The daemon exits by itself once
+its binary is gone.
 
 ### Upgrading from `claude-governor`
 
