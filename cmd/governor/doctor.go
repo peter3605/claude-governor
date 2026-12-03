@@ -1736,6 +1736,9 @@ func (d *diagnosis) checkBinary() {
 // The daemon's build is the digest of its own executable taken at startup (build.go); the
 // hooks' build is the digest of the file they name. Same predicate `governor install` uses,
 // so the fix line is the one that clears it: install replaces a daemon whose build differs.
+// The line names `governor upgrade` (GOV-B72 clause 4), which runs that install by whichever
+// route installed the governor: brew's binary on the brew route, and on the plugin route a
+// stop, after which the next spawn starts the plugin's binary.
 func (d *diagnosis) checkDaemonBuild() {
 	if !d.up {
 		d.add("build", skip, "no daemon to compare builds with (see daemon above)", "")
@@ -1764,26 +1767,26 @@ func (d *diagnosis) checkDaemonBuild() {
 		d.add("build", fail,
 			fmt.Sprintf("%s predates build reporting, so it is an older build than the hooks run (%s) — "+
 				"fixes since it started are not running", running, short(bin)),
-			installCommand())
+			upgradeCommand())
 		return
 	case buildUnknown:
 		d.add("build", unverified,
 			fmt.Sprintf("%s could not read its own executable, so its build is unknown", running),
-			installCommand())
+			upgradeCommand())
 		return
 	}
 	want, err := digest(bin)
 	if err != nil {
 		d.add("build", unverified,
 			fmt.Sprintf("cannot read %s to compare with the daemon's build (%v)", short(bin), err),
-			installCommand())
+			upgradeCommand())
 		return
 	}
 	if d.reply.Build != want {
 		d.add("build", fail,
 			fmt.Sprintf("%s is build %s, but the hooks run build %s (%s) — the daemon is stale",
 				running, shortBuild(d.reply.Build), shortBuild(want), short(bin)),
-			installCommand())
+			upgradeCommand())
 		return
 	}
 	d.add("build", pass,
@@ -1902,6 +1905,10 @@ func installCommand() string {
 	}
 	return governorCommand("install")
 }
+
+// upgradeCommand is the fix for a daemon on an older build than the hooks (GOV-B72): one
+// command on every install route. upgrade.go says what it does on each.
+func upgradeCommand() string { return governorCommand("upgrade") }
 
 func governorCommand(sub string) string {
 	self, err := os.Executable()

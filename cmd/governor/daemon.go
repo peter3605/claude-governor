@@ -853,11 +853,20 @@ func runDaemon(args []string, stdout, stderr io.Writer) int {
 	// The daemon leaves when its binary does (binarywatch.go, GOV-B71).
 	ctx, leave := context.WithCancel(ctx)
 	defer leave()
-	if self, err := os.Executable(); err == nil {
-		go watchOwnBinary(ctx, binaryWatchInterval, self, stderr, leave)
-	}
 
 	d := newDaemon(*limit, logw)
+	if self, err := os.Executable(); err == nil {
+		go watchOwnBinary(ctx, binaryWatchInterval, self, stderr, d.idleForUpgrade, leave)
+	}
+	// And follows brew upgrade to a newer one (upgrade.go, GOV-B72). Only for the daemon on
+	// the default socket's state directory: the record is install's, and install starts that
+	// daemon and no other.
+	if dir, err := stateDirFor(ep); err == nil {
+		go followUpgrades(ctx, upgradeWatchInterval(), &upgradeFollower{
+			state: dir, build: thisBuild(), idle: d.idleForUpgrade,
+			run: startUpgradeInstall(dir), log: stderr,
+		})
+	}
 	// The one place the daemon is allowed to look at the real machine.
 	d.observeThisMachine()
 	// And the one place its spawn-surface ledger is given a file. Derived from the endpoint

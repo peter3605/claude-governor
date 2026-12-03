@@ -62,6 +62,7 @@ var commands = []command{
 	{"statusline", "render the one-line status for a session", runStatusline},
 	{"trace", "Phase 0 instrumentation: record hook events and 1 Hz host samples", runTrace},
 	{"install", "install the plugin, hooks and daemon", runInstall},
+	{"upgrade", "bring the hooks and the daemon up to the newest installed build", runUpgrade},
 	{"uninstall", "reverse install and restore the settings backup", runUninstall},
 	{"plugin-path", "print the installed plugin tree, for the marketplace entry", runPluginPath},
 	{"doctor", "diagnose a broken install and name each fix", runDoctor},

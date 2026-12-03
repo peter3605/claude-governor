@@ -141,14 +141,19 @@ pause it would read like a limit that is not being enforced. With a deadline it 
 ### Governed by an older daemon
 
 ```
-1/4 slots - stale daemon: governor install
+1/4 slots - stale daemon: governor upgrade
 ```
 
 The daemon answering is a different build from the one installed, usually because an upgrade
 put a new binary on disk while the old daemon kept running. It is still capping spawns, so the
-count is real, but fixes in the new version are not running. Run `governor install`: it
-replaces that daemon and leaves everything else alone. Nothing restarts it automatically
-([§9](design.md#9-package) says why).
+count is real, but fixes in the new version are not running. Run `governor upgrade`: it
+replaces that daemon by whichever route you installed with, and leaves everything else alone.
+
+After `brew upgrade governor` you usually see this only briefly: the daemon notices brew's new
+binary and replaces itself within about 30 seconds, once no lease is held, nothing is waiting
+and no `limit`, `pause` or `boost` is in force. Until then it keeps governing on the old build
+([§13.4](design.md#134-config-and-upgrade) says how). The status line itself never restarts
+anything ([§9](design.md#9-package) says why).
 
 ### Not governed: this window started too early
 
@@ -387,13 +392,16 @@ A burst of failing builds can therefore hold slots for a few minutes after the w
 stopped. The slots come back on their own. `governor doctor`'s **`leases`** check fails when a
 lease cannot be reclaimed at all, and names the restart that clears it.
 
-### The status line says `stale daemon: governor install`
+### The status line says `stale daemon: governor upgrade`
 
-Run `governor install`. In `governor doctor` this is the **`build`** check: it compares the
+Run `governor upgrade`. In `governor doctor` this is the **`build`** check: it compares the
 running daemon's build with the binary the hooks run.
 
-**After a `brew upgrade`, use the full path:** `$(brew --prefix)/bin/governor install`. Brew
-changes neither the hooked binary nor the daemon. If you last installed with 0.1.2 or earlier,
+On the brew route the daemon follows `brew upgrade` by itself, so this clears on its own once
+the machine is idle. It stays when something is held, waiting or overridden; `governor upgrade`
+does it now. **The first upgrade onto a release with this, from 0.1.13 or earlier, still needs
+the full path once:** `$(brew --prefix)/bin/governor install`, because the old daemon does not
+know to follow. If you last installed with 0.1.2 or earlier,
 a bare `governor` may still resolve to `~/.local/bin/governor`, a link to the old
 hooked copy, and running that reinstalls the old version over itself and reports "unchanged".
 The full-path install removes that link, so a bare `governor` reaches brew's binary from then

@@ -2890,6 +2890,7 @@ state  → ~/.claude/governor/      sock, daemon.pid, daemon.log, daemon.log.1, 
                                   statusline-wrapped.json, statusline-wrapped.json.*,
                                   onboarded, surface.json, surface.json.tmp,
                                   hooks-history.json, hooks-history.json.tmp,
+                                  upgrade-source.json, upgrade-source.json.*,
                                   config.json, samples.jsonl, samples.jsonl.1,
                                   samples.pre-bound-<ts>.jsonl, sampler.lock, sampler.log
 config → the state directory's config.json, always (GOV-44; §13.3a)
@@ -3011,7 +3012,7 @@ what goes; and this is the one state where what a reader needs is not a number b
 instruction.
 
 GOV-43 added a clause that joins the count rather than replacing it: `1/4 slots - stale
-daemon: governor install`, when the daemon's `build` (§7) differs from the binary rendering the
+daemon: governor upgrade` (it named `governor install` until GOV-B72), when the daemon's `build` (§7) differs from the binary rendering the
 line, or is absent. The old daemon is still governing, so the count is true. What is false is
 the belief that the installed version is the one doing it, and on 2026-10-31 that belief had
 been false for 40 days. The clause comes second so a narrow terminal drops cpu and thermal
@@ -3039,7 +3040,22 @@ restart from a hook would therefore no longer trade a stale calibrated daemon fo
 uncalibrated one. **That does not reopen report-never-restart.** The two reasons above it — the
 lazy-start cooldown interaction, and two coexisting installs killing each other's daemon in
 turn — are untouched by GOV-44, and either alone is enough. If the decision is revisited, it is
-on those grounds, and this paragraph should say so when it is. The gate is not involved either: hashing a binary on every spawn is hot-path cost,
+on those grounds, and this paragraph should say so when it is.
+
+**GOV-B72 revisited it on those grounds, and the status line still only reports.** What changed
+is that the DAEMON now follows one upgrade route on its own: after `brew upgrade` it runs brew's
+`governor install` itself (§13.4). Neither reason applies to that:
+
+- **No two installs take turns.** The daemon follows exactly one path, recorded by the install
+  that ran last, and only when that install ran from a Homebrew keg; every other install removes
+  the record. A dev build in `~/.local/bin` installed over brew therefore stops the following,
+  and nothing flips back, because the follower only ever moves toward the recorded build and
+  after it has run the two digests are equal.
+- **No lazy start is involved.** The install it runs stops the old daemon and starts the new one
+  itself (`startDaemon`); the gate and `lazystart.go` play no part.
+
+The status line and the gate are unchanged: neither restarts anything. The clause now names
+`governor upgrade`, the one command that upgrades by whichever route installed the governor. The gate is not involved either: hashing a binary on every spawn is hot-path cost,
 and the gate's only channel to a person is a deny.
 
 GOV-B07 added the other half of that. Claude Code runs a status line on events — an assistant
@@ -3951,6 +3967,8 @@ Uninstall is only verifiable if this list is exhaustive, so it is normative.
 | `~/.claude/governor/rate_limits.json.*` | `statusline`, staging the file above before the rename | uninstall, **by pattern** |
 | `~/.claude/governor/statusline-wrapped.json` | `statusline --wrap`, after the line is printed, when the directory already exists: each session's last output from the user's own status line, at most 32 sessions (GOV-B69) | uninstall |
 | `~/.claude/governor/statusline-wrapped.json.*` | `statusline --wrap`, staging the file above before the rename | uninstall, **by pattern** |
+| `~/.claude/governor/upgrade-source.json` | install, only when it runs from a Homebrew keg: brew's `opt/governor/bin/governor` and the install flags to repeat (GOV-B72, §13.4). Any other install removes it | uninstall |
+| `~/.claude/governor/upgrade-source.json.*` | install, staging the file above before the rename | uninstall, **by pattern** |
 | `~/.claude/governor/daemon.start` | the gate, when it lazily starts a daemon and the directory already exists | uninstall |
 | `~/.claude/governor/onboarded` | `session start`, only in the fallback below, and only when the directory already exists | uninstall |
 | `~/.claude/governor/surface.json` | daemon, when it first sees a spawn tool name it has not recorded for that Claude Code version (GOV-30) | uninstall |
@@ -4410,6 +4428,63 @@ a published version carries a real tag and the version comparison alone is enoug
 case was exclusively the dogfooding path, which is also the path every finding in this
 project's backlog is produced on.
 
+**After `brew upgrade`, the daemon follows on its own (GOV-B72).** The table above made an
+upgrade two steps on the brew route, and the second, `$(brew --prefix)/bin/governor install` by
+full path, is the one people miss. Two ways to remove it were open, and only one works:
+
+- **The formula cannot do it. Measured 2026-12-03, Homebrew 7.0.18, macOS 26.4,** with a
+  throwaway formula in a local tap whose `post_install` tried what an upgrade needs. Homebrew
+  runs `post_install` with `HOME` set to a temporary directory
+  (`/private/tmp/s-…/govprobe-postinstall-…`), so `~/.claude` there is not the user's. With the
+  real home read from the password database instead, the sandbox refused both a write under
+  `~/.claude` and a `connect(2)` to `~/.claude/governor/sock` (`EPERM: Operation not
+  permitted`). A detached child did start; that it runs under the same sandbox is how macOS
+  sandboxing is documented to work, and was not separately measured. The same
+  run warned that `post_install` is deprecated in favour of `post_install_steps`. So no formula
+  change can replace the hooked binary or the daemon.
+- **The daemon does it.** `governor install`, run from a keg binary
+  (`<prefix>/Cellar/governor/<version>/bin/governor`, whatever name it was invoked by), records
+  brew's stable link `<prefix>/opt/governor/bin/governor` and the install flags that must be
+  repeated (`--no-statusline`) in `upgrade-source.json` in the state directory. The versioned
+  keg is never recorded: `brew upgrade` deletes it. Any install that is not from a keg removes
+  the record. The daemon reads the record every 10 s. When the recorded file's sha256 differs
+  from the daemon's own build on two reads in a row (a link caught mid-way is not acted on), and
+  the daemon is idle, it runs `<opt path> install --no-probe <recorded flags>` detached, output
+  to `daemon.log`. That install renames the new binary over the hooked one and replaces the
+  daemon exactly as a typed one does. It is started once per build: an install that fails is
+  logged and not retried every tick; `governor upgrade` retries it.
+
+**Idle means nothing would be lost**: no lease held, no acquire parked, and no pin, pause or
+boost in force. Overrides are waited out rather than carried over or dropped. None survives a
+restart by design (§9.1), and all expire, so waiting is the only option that never ends one
+early without telling the person who set it. `--no-probe` because nobody asked this install to
+load the CPU: the probe measures `b_max`, which does not depend on the binary, and the stored
+value is kept.
+
+**The stated time:** on an idle machine, the hooks and the daemon run the new build within
+**30 seconds** of `brew upgrade` finishing: up to 20 s for two reads 10 s apart, then an
+install without the probe. While leases are held, acquires wait, or an override is in force,
+it waits for them and logs the reason once. `TestABrewUpgradeNeedsNothingElse` runs it over a
+real daemon with the interval shortened.
+
+**The plugin route waits for idle as well.** GOV-B71's daemon, started from
+`${CLAUDE_PLUGIN_DATA}`, leaves when its binary is replaced, and the next spawn starts the new
+one. It now leaves only once idle, by the same rule. A **removed** binary (an uninstall) still
+leaves at once: the user asked for the governor to be gone.
+
+**`governor upgrade` is the one command on every route**, and the stale-daemon status line and
+`doctor`'s `build` check name it. With a brew record it runs brew's binary's `install`. On the
+plugin route it stops the daemon, so the next spawn starts the plugin's binary. Run from a
+binary other than the hooked one, or from a development build, it installs that binary. On the
+`install.sh` route it reruns the install one-liner, which remains a complete upgrade by itself.
+`doctor`'s `binary` check keeps naming `install`: it compares the binary running doctor with the
+hooked one, and the fix it means is "install this binary", which on a brew machine `upgrade`
+would not do.
+
+**The first upgrade onto this release still takes the full-path install once.** The daemon
+doing the following is the one already running, and a daemon from before GOV-B72 has no
+follower. Every upgrade after that one is `brew upgrade governor` alone.
+
 Every protocol message carries `"v"`. A daemon that does not support a gate's version replies
 `unsupported_version`, and the gate treats that reply exactly like an unreachable daemon: it
 fails open. A gate that cannot parse a reply at all does the same. The rejection is answered
@@ -4452,8 +4527,9 @@ restart" rule. `TestInstallReplacesADaemonOfAnotherBuildWhoseBinaryIsAlreadyCurr
 exactly this, with a rebuilt same-version daemon on the socket and a correct binary on disk,
 and fails with the build comparison removed.
 
-**Only `governor install` replaces a daemon. No other route does.** Recorded per route for
-GOV-43 clause 1:
+**Only `governor install` replaces a daemon. No other route did, until GOV-B72.** Recorded per
+route for GOV-43 clause 1, as it stood before GOV-B72; the section after the observations below
+says what changed:
 
 | Route | What an upgrade changes | Replaces the running daemon? |
 |---|---|---|

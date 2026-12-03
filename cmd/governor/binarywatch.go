@@ -65,7 +65,14 @@ func underDir(path, dir string) bool {
 }
 
 // watchOwnBinary calls leave once binaryGone has a reason, and returns when ctx ends.
-func watchOwnBinary(ctx context.Context, interval time.Duration, path string, log io.Writer, leave func()) {
+//
+// A REPLACED binary waits for idle (GOV-B72 clause 2); a REMOVED one does not. Replacement is
+// an upgrade, and leaving with a lease held or an acquire parked would drop both for nothing
+// when ten seconds later they would have been gone on their own. Removal is an uninstall: the
+// user asked for the governor to be gone, and a daemon that outstays that by however long
+// the busiest session keeps a lease is the residue binaryGone exists to prevent. idle may be
+// nil, which leaves at once in both cases.
+func watchOwnBinary(ctx context.Context, interval time.Duration, path string, log io.Writer, idle func() (bool, string), leave func()) {
 	started, err := os.Stat(path)
 	if err != nil {
 		return
@@ -73,16 +80,28 @@ func watchOwnBinary(ctx context.Context, interval time.Duration, path string, lo
 	dataDir := os.Getenv(config.DataDirEnv)
 	t := time.NewTicker(interval)
 	defer t.Stop()
+	waiting := ""
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if why := binaryGone(path, started, dataDir); why != "" {
-				fmt.Fprintf(log, "governor daemon: exiting: %s\n", why)
-				leave()
-				return
+			why := binaryGone(path, started, dataDir)
+			if why == "" {
+				continue
 			}
+			if _, err := os.Stat(path); err == nil && idle != nil {
+				if ok, until := idle(); !ok {
+					if until != waiting {
+						fmt.Fprintf(log, "governor daemon: %s; exiting once %s\n", why, until)
+						waiting = until
+					}
+					continue
+				}
+			}
+			fmt.Fprintf(log, "governor daemon: exiting: %s\n", why)
+			leave()
+			return
 		}
 	}
 }

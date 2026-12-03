@@ -114,6 +114,11 @@ hooks when a session starts, so every session you already have open stays ungove
 restart it** — install names them and still exits 0, since they are not a fault in the install,
 and `governor doctor` fails while any of them is still running.
 
+**Upgrading is one step**: rerun the one-liner, or `brew upgrade governor`. After a brew
+upgrade the daemon notices the new binary and replaces itself within about 30 seconds, once
+nothing is held or waiting. `governor upgrade` does it at once, on any route. (The first
+upgrade from 0.1.13 or earlier needs `$(brew --prefix)/bin/governor install` once.)
+
 **Both at once is fine.** If you add the marketplace plugin on a machine that ran `governor
 install`, the plugin downloads nothing. It runs the binary `governor install` put there, so the
 hooks, the daemon and the status line stay one binary, and `governor install` keeps upgrading

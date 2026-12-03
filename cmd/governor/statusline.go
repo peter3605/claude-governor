@@ -625,8 +625,9 @@ func clauses(v statusView, mine bool) []string {
 		// Second, beside the count rather than instead of it: the old daemon IS still
 		// governing, so the count is true. What is false is the belief that the installed
 		// version is the one doing it, and this clause is the only place that is ever visible
-		// without running doctor. It names the fix, which is the whole of it.
-		out = append(out, "stale daemon: governor install")
+		// without running doctor. It names the fix, which is the whole of it: `governor
+		// upgrade`, the same command on every install route (GOV-B72).
+		out = append(out, "stale daemon: governor upgrade")
 	}
 	if v.Boosted {
 		// Beside the pin, and for a stronger version of the same reason. A boosted session
