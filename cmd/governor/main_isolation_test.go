@@ -76,6 +76,9 @@ func TestMain(m *testing.M) {
 	// The trace-sampler scan reads the process table for the same reason, and this machine runs
 	// a sampler (GOV-B42). staletrace_test.go supplies fakes for the tests about it.
 	scanForSamplers = func(context.Context) []traceSampler { return nil }
+	// The advisory tool's asker comes from the real session registry (GOV-B79). A test run from
+	// inside a Claude Code session would otherwise be one hop from a real session's file.
+	askingSession = func() string { return "" }
 
 	// Hash this test binary once, up front (GOV-43). The statusline digests its own executable
 	// on a cache miss, and the test binary is large enough that doing it first inside some

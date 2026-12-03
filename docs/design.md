@@ -2367,10 +2367,13 @@ subagents by construction, so every build it needed was refused exactly when it 
 same classifier. They differed in the **session**: `advise` sends none, because no session ID is
 measured in the MCP server's environment (hook-surface.md §20.1), and `heldLocked("")` is always
 0, so the escape fired for the advice and not for the gate. The fix below makes them agree for
-this shape (`TestAdviceAndGateAgreeOnASubagentsBuildUnderACut`). They can still disagree where the
-asking session holds a **build**: the advice cannot see that and says yes, and the gate refuses
-the second escape. Closing that needs the MCP server to learn its session, which is unmeasured
-(§20.7); it is filed as its own story rather than guessed at here.
+this shape (`TestAdviceAndGateAgreeOnASubagentsBuildUnderACut`). They could still disagree where the
+asking session held a **build**: the advice could not see that and said yes, and the gate refused
+the second escape. **GOV-B79 closed that.** The MCP server now names its session from the harness's
+session registry, keyed by its own parent PID (hook-surface.md §20.8; §8 below), so `advise` reads
+the escape and fair share for the real asker
+(`TestAdviceAndGateAgreeForASessionAlreadyHoldingABuild`). Where the registry cannot name one, the
+advice still asks with no session and gives the old answer, so this divergence remains only there.
 
 **What "holds nothing" means: the options, and what each costs.**
 
@@ -2769,6 +2772,20 @@ for the length of an upgrade, silently, while the machine is in fact idle. So on
 and `depth` become a refusal; every other reason is treated as an unreachable daemon. This
 was caught by pointing the finished server at the daemon actually running on the development
 machine, which is why it is written here rather than discovered by a user mid-upgrade.
+
+**It asks as the session that is asking (GOV-B79).** The admission rule reads who is asking: the
+first-slot escape is one per session, and fair share is per session. The server is not a hook and
+never sees a `session_id`, so until GOV-B79 it asked with none, and told a session already
+holding a build "yes" to a second one the gate then refused (§6.1b). It now reads
+`~/.claude/sessions/<getppid()>.json` on every governed call and sends that file's `sessionId`.
+Claude Code starts the server as a direct child of the session's `claude` process, and a
+subagent's call reaches the same server, so this is the session the gate keys the build to,
+including a subagent's (hook-surface.md §20.8). The file is read on every call because `/clear`
+changes the session under a running server. `CLAUDE_CODE_SESSION_ID`, which is in the server's
+environment, is not read: it is fixed when the server is spawned and goes stale on `/clear`.
+Anything the registry cannot answer (no file, another PID, a recycled PID, a parent that has
+gone) sends no session, which is the old question with the old answer. Reading a file takes
+nothing, so the advice stays side-effect free.
 
 **Advice steers; the hook enforces.** The advisory channel exists to make the common case
 pleasant, not to be trusted — a model that *can* ask will sometimes forget, so the budget is
@@ -3382,6 +3399,12 @@ binary) raises `PostToolUseFailure`, carrying the same `tool_use_id` as its `Pre
 `session_id`, `error` (`"Exit code N"` and the stderr) and `is_interrupt`. Claude Code ignores
 an unknown hook event name and runs the rest. §19's "a failing command raises no event" is
 still true of `PostToolUse` itself. It was never true that nothing fires.
+
+**No longer on this list, measured 2026-12-03 on 2.1.333 for GOV-B79** (`hook-surface.md`
+§20.8): how the advisory MCP server learns its session. Its parent PID's registry file
+`~/.claude/sessions/<ppid>.json` names the live session, follows `/clear`, and names the parent
+session for a subagent's call too. `_meta.claudecode/toolUseId` was present on every observed
+`tools/call`. The server's `CLAUDE_CODE_SESSION_ID` goes stale on `/clear`, so it is not used.
 
 **No longer on this list, measured 2026-09-16 on 2.1.273 for GOV-17** (`hook-surface.md` §21):
 a skills-dir plugin's bundled `SKILL.md` **is** surfaced to the model; its frontmatter
