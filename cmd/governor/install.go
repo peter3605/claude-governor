@@ -1342,12 +1342,17 @@ func runUninstall(args []string, stdout, stderr io.Writer) int {
 
 	un.report(stdout, "")
 	// The marketplace registration is Claude Code's, in files this does not own, so it is
-	// named rather than removed. Left alone it is inert — plugin-path now finds no tree and
-	// exits non-zero, so the plugin reports not loaded — but it is not gone.
+	// named rather than removed. The old command source is inert once the tree is gone —
+	// plugin-path finds nothing and exits non-zero — but the git copy (GOV-B71) is not: its
+	// shim downloads its own binary at the next session start and keeps governing, so a
+	// person who meant to remove the governor has to be told that in so many words.
 	if regs, err := pluginRegistrations(p.home); err == nil {
 		for _, r := range regs {
 			fmt.Fprintf(stdout, "\nStill registered with Claude Code: %s. Remove it with: claude plugin uninstall %s\n",
 				r.id, r.id)
+			if r.isOurGitCopy() {
+				fmt.Fprintln(stdout, "Until you do, that plugin downloads its own governor binary at the next session start and keeps governing.")
+			}
 		}
 	}
 	if !*purge {

@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "governor": {
+      "args": [
+        "-c",
+        "B=\"${CLAUDE_PLUGIN_DATA}/bin/governor\"; [ -x \"$B\" ] || exit 0; exec \"$B\" mcp"
+      ],
+      "command": "/bin/sh"
+    }
+  }
+}

@@ -78,8 +78,37 @@ func runPluginPath(args []string, stdout, stderr io.Writer) int {
 type pluginRegistration struct {
 	id string // claude-governor@<marketplace>
 	// producer is the directory a command source printed, when the entry came from one. For
-	// our own marketplace entry it is the tree install wrote.
+	// the old command-source entry it is the tree install wrote.
 	producer string
+	// installPath is the copy Claude Code loads, ${CLAUDE_PLUGIN_ROOT} for this registration.
+	installPath string
+}
+
+// isOurGitCopy reports whether this registration is the plugin-only route (GOV-B71): our own
+// marketplace's entry, copied from git rather than linked to an installed tree.
+func (r pluginRegistration) isOurGitCopy() bool {
+	return r.producer == "" && r.id == pluginName+"@"+marketplaceName
+}
+
+// dataDir is ${CLAUDE_PLUGIN_DATA} for this registration: data/<plugin>-<marketplace>
+// (hook-surface.md section 23.4).
+func (r pluginRegistration) dataDir(home string) string {
+	_, market, _ := strings.Cut(r.id, "@")
+	return filepath.Join(home, ".claude", "plugins", "data", pluginName+"-"+market)
+}
+
+// ourGitCopy returns the plugin-only route's registration, when this machine has one.
+func ourGitCopy(home string) (pluginRegistration, bool) {
+	regs, err := pluginRegistrations(home)
+	if err != nil {
+		return pluginRegistration{}, false
+	}
+	for _, r := range regs {
+		if r.isOurGitCopy() && r.installPath != "" {
+			return r, true
+		}
+	}
+	return pluginRegistration{}, false
 }
 
 // linksTo reports whether this registration is a link to tree rather than a copy from
@@ -123,6 +152,7 @@ func pluginRegistrations(home string) ([]pluginRegistration, error) {
 	var doc struct {
 		Plugins map[string][]struct {
 			SourceProducerPath string `json:"sourceProducerPath"`
+			InstallPath        string `json:"installPath"`
 		} `json:"plugins"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
@@ -138,6 +168,9 @@ func pluginRegistrations(home string) ([]pluginRegistration, error) {
 			if e.SourceProducerPath != "" {
 				r.producer = e.SourceProducerPath
 			}
+			if e.InstallPath != "" {
+				r.installPath = e.InstallPath
+			}
 		}
 		regs = append(regs, r)
 	}
@@ -149,7 +182,8 @@ func pluginRegistrations(home string) ([]pluginRegistration, error) {
 // tree, with the command that removes them, or "" when there are none.
 //
 // Our own entry linking to tree is not a problem: it is the same files, and the skills-dir
-// copy it shadows is the one it points at. An unreadable installed_plugins.json is reported
+// copy it shadows is the one it points at. Nor is our own git copy (GOV-B71): its shim runs
+// this tree's binary through a link, and doctor reads its hooks in place of the tree's. An unreadable installed_plugins.json is reported
 // as "" rather than a failure — it is Claude Code's file, and doctor failing the hooks check
 // over a file it does not own and cannot fix would be the wrong instrument.
 func foreignCopies(tree string) (problem, fix string) {
@@ -163,7 +197,7 @@ func foreignCopies(tree string) (problem, fix string) {
 	}
 	var ids, fixes []string
 	for _, r := range regs {
-		if r.linksTo(tree) {
+		if r.linksTo(tree) || r.isOurGitCopy() {
 			continue
 		}
 		ids = append(ids, r.id)

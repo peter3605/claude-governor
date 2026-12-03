@@ -120,6 +120,33 @@ ordinary build, ` + "`(1 yours)`" + ` how many of those are this session's, and 
 ` + "`governor: ungoverned - restart to enable`" + ` means this session started before the governor
 did — hooks are bound when a session opens, so only restarting it will govern this one.`
 
+// routeEnv is set by the plugin's shim (plugin/bin/governor) when it hands SessionStart to the
+// binary, so the notice can describe the route the person actually took (GOV-B71).
+const routeEnv = "GOVERNOR_ROUTE"
+
+// pluginOnboardingNotice is the first-session notice for the plugin-only route. That route has
+// no `governor uninstall` on PATH and no status line, because a plugin cannot set one
+// (hook-surface.md section 31.4), so the notice names the plugin command that removes it and
+// says how to add the line.
+const pluginOnboardingNotice = `claude-governor is installed. Turn it off with: claude plugin uninstall build-governor@claude-governor
+
+It caps how much building and testing runs at once across every session on this machine,
+from live CPU load. Builds are what saturate a laptop — subagents barely register — so a
+` + "`go test`" + ` or a ` + "`cargo build`" + ` may be delayed or refused while an idle command never is. A
+subagent spawn counts too, at about a twelfth of a build. Nothing is ever altered, only
+delayed or refused. ` + "`/build-governor:governor`" + ` shows the budget and overrides it.
+
+There is no status line: a plugin cannot add one. The README's "Install" section has the one
+` + "`statusLine`" + ` entry to add to ~/.claude/settings.json for it.`
+
+// noticeForRoute is the first-run notice for the route this session came in by.
+func noticeForRoute() string {
+	if os.Getenv(routeEnv) == "plugin" {
+		return pluginOnboardingNotice
+	}
+	return onboardingNotice
+}
+
 // firstRunNoticeBudget is the allowance for claiming the marker and rendering the notice.
 //
 // It is hookBudget's 100 ms, applied a second time rather than shared with the daemon
@@ -160,7 +187,7 @@ func firstRunNotice(stderr io.Writer) string {
 	notice := make(chan string, 1)
 	withBudget(stderr, firstRunNoticeBudget, func(diag io.Writer, _ *budgetClock) {
 		if claimFirstRun(diag) {
-			notice <- onboardingNotice
+			notice <- noticeForRoute()
 		}
 	})
 	select {

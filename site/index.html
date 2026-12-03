@@ -418,8 +418,10 @@ footer .bay { display: flex; justify-content: space-between; gap: 20px; flex-wra
       <p class="hero-sub">Each session fans out into subagents and builds with no idea the others exist. Twelve things compile at once on eight cores, the fans spin up, and every session gets slower — including the one you are watching.</p>
       <p class="hero-def"><b>Build Governor is a jobserver for Claude Code.</b> One small daemon holds a single budget for the whole machine. Every session asks before it starts an expensive build, and gets told a number instead of guessing one.</p>
       <div class="cmd">
-        <code data-cmd><span class="pr">$ </span>curl -fsSL https://raw.githubusercontent.com/peter3605/claude-governor/main/install.sh | sh</code>
-        <button type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/peter3605/claude-governor/main/install.sh | sh">Copy</button>
+        <code data-cmd><span class="pr">$ </span>claude plugin marketplace add peter3605/claude-governor
+<span class="pr">$ </span>claude plugin install build-governor@claude-governor</code>
+        <button type="button" data-copy="claude plugin marketplace add peter3605/claude-governor
+claude plugin install build-governor@claude-governor">Copy</button>
       </div>
       <p class="cmd-note">macOS + Linux · <span data-nofig>arm64 + amd64</span> · one static binary · no sudo · no telemetry</p>
     </div>
@@ -772,34 +774,34 @@ session 9b04a7e1-c6d5-4f80-a1b3-2e7f90d4c815 weight 1 tentative 0 confirmed 2</p
 <section id="install">
   <div class="bay">
     <span class="tag">§7 &nbsp;//&nbsp; <b>Install</b></span>
-    <h2>Three routes,<br>one destination</h2>
-    <p class="lead" style="max-width:62ch">They all end in the same place: one plugin at <code>~/.claude/skills/build-governor/</code> and one <code>governor</code> binary. The marketplace entry carries no second copy — it points Claude Code at the tree the binary already wrote, so both registrations load the same files and cannot double up.</p>
+    <h2>Three routes,<br>one budget</h2>
+    <p class="lead" style="max-width:62ch">The plugin is the whole install. Its first session start downloads the <code>governor</code> binary for your machine, checks it against the release's checksums, and measures your hardware. That first session is not governed yet and says so, and the next one is. Install the binary first instead if you want the status line merged for you and <code>governor</code> on your <code>PATH</code>. On a machine that has both, the plugin runs the binary you installed and downloads nothing.</p>
 
     <div class="void-l" style="margin-top:44px">
       <div>
         <div class="route">
-          <h4><span data-nofig>01</span> — The one-liner</h4>
-          <div class="cmd" style="margin-top:0">
-            <code data-cmd><span class="pr">$ </span>curl -fsSL https://raw.githubusercontent.com/peter3605/claude-governor/main/install.sh | sh</code>
-            <button type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/peter3605/claude-governor/main/install.sh | sh">Copy</button>
-          </div>
-        </div>
-        <div class="route">
-          <h4><span data-nofig>02</span> — Homebrew</h4>
-          <div class="cmd" style="margin-top:0">
-            <code data-cmd><span class="pr">$ </span>brew install peter3605/claude-governor/governor &amp;&amp; governor install</code>
-            <button type="button" data-copy="brew install peter3605/claude-governor/governor && governor install">Copy</button>
-          </div>
-        </div>
-        <div class="route">
-          <h4><span data-nofig>03</span> — Claude Code marketplace</h4>
+          <h4><span data-nofig>01</span> — Claude Code marketplace</h4>
           <div class="cmd" style="margin-top:0">
             <code data-cmd><span class="pr">$ </span>claude plugin marketplace add peter3605/claude-governor
 <span class="pr">$ </span>claude plugin install build-governor@claude-governor</code>
             <button type="button" data-copy="claude plugin marketplace add peter3605/claude-governor
 claude plugin install build-governor@claude-governor">Copy</button>
           </div>
-          <p class="cmd-note">Once the binary is installed by either route above.</p>
+          <p class="cmd-note">Nothing to install first. No status line: a plugin cannot add one, and the README has the line to add.</p>
+        </div>
+        <div class="route">
+          <h4><span data-nofig>02</span> — The one-liner</h4>
+          <div class="cmd" style="margin-top:0">
+            <code data-cmd><span class="pr">$ </span>curl -fsSL https://raw.githubusercontent.com/peter3605/claude-governor/main/install.sh | sh</code>
+            <button type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/peter3605/claude-governor/main/install.sh | sh">Copy</button>
+          </div>
+        </div>
+        <div class="route">
+          <h4><span data-nofig>03</span> — Homebrew</h4>
+          <div class="cmd" style="margin-top:0">
+            <code data-cmd><span class="pr">$ </span>brew install peter3605/claude-governor/governor &amp;&amp; governor install</code>
+            <button type="button" data-copy="brew install peter3605/claude-governor/governor && governor install">Copy</button>
+          </div>
         </div>
       </div>
       <div style="padding-left:6%">
@@ -838,10 +840,12 @@ claude plugin install build-governor@claude-governor">Copy</button>
     <h2 style="font-size:clamp(2rem,6.5vw,5rem)">One budget,<br><span style="color:var(--amber)">behind all of them</span></h2>
     <p class="lead" style="max-width:56ch">If you run more than one Claude Code session on a laptop, the contention is already happening. You are absorbing it instead of scheduling it.</p>
     <div class="cmd">
-      <code data-cmd><span class="pr">$ </span>curl -fsSL https://raw.githubusercontent.com/peter3605/claude-governor/main/install.sh | sh</code>
-      <button type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/peter3605/claude-governor/main/install.sh | sh">Copy</button>
+      <code data-cmd><span class="pr">$ </span>claude plugin marketplace add peter3605/claude-governor
+<span class="pr">$ </span>claude plugin install build-governor@claude-governor</code>
+      <button type="button" data-copy="claude plugin marketplace add peter3605/claude-governor
+claude plugin install build-governor@claude-governor">Copy</button>
     </div>
-    <p class="cmd-note">Then <code>governor doctor</code> to see what it did, and <code>governor uninstall</code> if you disagree.</p>
+    <p class="cmd-note">Then <code>/build-governor:governor</code> to see the budget, and <code>claude plugin uninstall build-governor@claude-governor</code> if you disagree.</p>
     <p class="further">Read further:
       <a href="https://github.com/peter3605/claude-governor/blob/main/docs/guide.md">The guide</a>
       <a href="https://github.com/peter3605/claude-governor/blob/main/docs/how-it-works.md">How it works</a>

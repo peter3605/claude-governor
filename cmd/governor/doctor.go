@@ -365,7 +365,7 @@ func (d *diagnosis) checkSpawnTools() {
 		d.add("spawn", unverified, fmt.Sprintf(
 			"%s — the daemon does not report which spawn tools it has caught, so nothing here confirms the matcher fires",
 			names),
-			"restart the daemon on this binary with `"+governorCommand("install")+"` — a daemon older than "+
+			"restart the daemon on this binary with `"+installCommand()+"` — a daemon older than "+
 				"this build keeps no record of what the gate caught")
 		return
 	}
@@ -548,7 +548,7 @@ func (d *diagnosis) checkSessions() {
 		d.add("sessions", unverified,
 			"not verified — the daemon did not say which sessions are live "+
 				"(a daemon older than this binary, or a host with no session registry)",
-			"upgrade the daemon with `"+governorCommand("install")+"` if it is older than this binary; "+
+			"upgrade the daemon with `"+installCommand()+"` if it is older than this binary; "+
 				"otherwise this host keeps no session registry and there is nothing to fix")
 		return
 	}
@@ -824,7 +824,7 @@ func (d *diagnosis) checkDaemon() {
 			fmt.Sprintf("the socket path is %d bytes, past this platform's limit of %d — nothing can bind or connect there",
 				len(path), transport.MaxSocketPath),
 			fmt.Sprintf("point the state directory somewhere shorter: %s=$HOME/.claude/governor, then: %s",
-				transport.StateDirEnv, governorCommand("install")))
+				transport.StateDirEnv, installCommand()))
 		return
 	}
 
@@ -843,7 +843,7 @@ func (d *diagnosis) checkDaemon() {
 		d.add("daemon", fail,
 			fmt.Sprintf("nothing answering on %s (%s) — every spawn on this machine is ungoverned",
 				short(endpoint), short(reason)),
-			governorCommand("install"))
+			installCommand())
 		return
 	}
 	d.up = true
@@ -892,7 +892,7 @@ func (d *diagnosis) checkSocket() {
 		}
 		d.add("socket", fail,
 			fmt.Sprintf("a daemon answered but there is no socket at %s", short(path)),
-			"restart the daemon so the endpoint and the socket agree: "+governorCommand("install"))
+			"restart the daemon so the endpoint and the socket agree: "+installCommand())
 		return
 	}
 	if err != nil {
@@ -907,7 +907,7 @@ func (d *diagnosis) checkSocket() {
 		d.add("socket", fail,
 			fmt.Sprintf("%s exists and is not a socket (mode %s) — the daemon refuses to replace it",
 				short(path), fi.Mode()),
-			fmt.Sprintf("mv %s %s.bak && %s", path, path, governorCommand("install")))
+			fmt.Sprintf("mv %s %s.bak && %s", path, path, installCommand()))
 		return
 	}
 
@@ -955,7 +955,7 @@ type socketFacts struct {
 func (f socketFacts) faults() (problems, fixes []string) {
 	if f.ownerKnown && f.owner != f.self {
 		problems = append(problems, fmt.Sprintf("owned by uid %d, not by you (uid %d)", f.owner, f.self))
-		fixes = append(fixes, fmt.Sprintf("stop that user's daemon, then: rm %s && %s", f.path, governorCommand("install")))
+		fixes = append(fixes, fmt.Sprintf("stop that user's daemon, then: rm %s && %s", f.path, installCommand()))
 	}
 	if f.perm&0o077 != 0 {
 		problems = append(problems, fmt.Sprintf("mode %04o: other users on this machine can take leases from your budget", f.perm))
@@ -1051,6 +1051,9 @@ type hookSource struct {
 	// pluginRoot is what ${CLAUDE_PLUGIN_ROOT} expands to for commands in this file, or ""
 	// when the file is not a plugin's.
 	pluginRoot string
+	// pluginData is what ${CLAUDE_PLUGIN_DATA} expands to, when doctor runs outside a hook and
+	// the route is one whose data directory is known: the git copy (GOV-B71).
+	pluginData string
 }
 
 // hookSources are the places a governor hook can be registered.
@@ -1083,9 +1086,18 @@ func hookSources() ([]hookSource, error) {
 	// The tree an install from before the rename left (marketplace.go). Read so that a
 	// machine still carrying it is seen to register every hook twice.
 	renamedRoot := legacyPluginTree(home)
+	plugin := hookSource{path: filepath.Join(pluginRoot, "hooks", "hooks.json"), pluginRoot: pluginRoot}
+	// THE GIT COPY (GOV-B71) TAKES THE TREE'S PLACE, NOT A PLACE BESIDE IT. A marketplace plugin
+	// takes precedence over a skills-dir one of the same name, so when both are present the
+	// tree's hooks.json is listed "Not loaded" and only the copy's runs (hook-surface.md section
+	// 23.1). Reading both would count the gate twice for a machine that runs it once.
+	if r, ok := ourGitCopy(home); ok {
+		plugin = hookSource{path: filepath.Join(r.installPath, "hooks", "hooks.json"),
+			pluginRoot: r.installPath, pluginData: r.dataDir(home)}
+	}
 	return []hookSource{
 		{path: settings},
-		{path: filepath.Join(pluginRoot, "hooks", "hooks.json"), pluginRoot: pluginRoot},
+		plugin,
 		{path: filepath.Join(legacyRoot, "hooks", "hooks.json"), pluginRoot: legacyRoot},
 		{path: filepath.Join(renamedRoot, "hooks", "hooks.json"), pluginRoot: renamedRoot},
 	}, nil
@@ -1152,7 +1164,7 @@ func (d *diagnosis) checkHooks() {
 	sources, err := hookSources()
 	if err != nil {
 		d.add("hooks", fail, fmt.Sprintf("cannot locate the settings file: %v", err),
-			"set HOME, then: "+governorCommand("install"))
+			"set HOME, then: "+installCommand())
 		return
 	}
 	// The file install writes the hooks into: the plugin tree's hooks.json. settings.json is
@@ -1160,6 +1172,13 @@ func (d *diagnosis) checkHooks() {
 	// but install merges only a statusLine key into it (design.md section 13.3), so a report
 	// must never send someone there to add a hook by hand. GOV-B47.
 	installed := sources[1].path
+	// gitCopy is the plugin-only route (GOV-B71): its binary is downloaded by the plugin, so
+	// the fixes are a session start and the plugin commands, never `governor install`.
+	gitCopy := sources[1].pluginData != ""
+	installFix := governorCommand("install")
+	if gitCopy {
+		installFix = "claude plugin install " + pluginName + "@" + marketplaceName + ", then start a new Claude Code session"
+	}
 
 	var unreadable []string
 	seen := map[string]bool{}
@@ -1177,6 +1196,9 @@ func (d *diagnosis) checkHooks() {
 
 	var missing []string
 	var broken []string
+	// notYet is the git copy before its first SessionStart has downloaded the binary. Every
+	// hook is registered and every one exits 0 doing nothing, so it is one finding, not seven.
+	var notYet bool
 	for _, w := range wantedHooks {
 		ref := d.findHook(w)
 		if ref == nil {
@@ -1200,6 +1222,8 @@ func (d *diagnosis) checkHooks() {
 		case ref.bin == "":
 			broken = append(broken, fmt.Sprintf("%s runs %q, which is not a plain command this can check",
 				w.event, ref.command))
+		case gitCopy && strings.HasPrefix(ref.bin, sources[1].pluginData) && !executableExists(ref.bin):
+			notYet = true
 		case !executableExists(ref.bin):
 			broken = append(broken, fmt.Sprintf("%s points at %s, which is not an executable file",
 				w.event, short(ref.bin)))
@@ -1211,7 +1235,7 @@ func (d *diagnosis) checkHooks() {
 	// them run a command that refuses.
 	if len(unreadable) > 0 {
 		d.add("hooks", fail, strings.Join(unreadable, "; "),
-			"fix or move that file, then: "+governorCommand("install"))
+			"fix or move that file, then: "+installFix)
 		return
 	}
 	// Missing and broken are reported together rather than one at a time. A settings file
@@ -1230,6 +1254,16 @@ func (d *diagnosis) checkHooks() {
 			len(missing), len(wantedHooks), where, strings.Join(missing, ", ")))
 	}
 	problems = append(problems, broken...)
+	if notYet && len(problems) == 0 {
+		data := sources[1].pluginData
+		detail := fmt.Sprintf("the plugin is installed but its binary is not in %s yet, so nothing is governed",
+			short(filepath.Join(data, "bin")))
+		if why, err := os.ReadFile(filepath.Join(data, "fetch.err")); err == nil && len(why) > 0 {
+			detail += "; the last download failed: " + strings.TrimSpace(string(why))
+		}
+		d.add("hooks", fail, detail, "start a new Claude Code session; its SessionStart hook downloads the binary in the background")
+		return
+	}
 	// The gate in more than one file is not redundancy. Each loaded registration runs, so
 	// every spawn takes one lease per copy and the budget fills at a fraction of its size.
 	// The usual cause is the tree left from before the rename, which install removes.
@@ -1238,7 +1272,7 @@ func (d *diagnosis) checkHooks() {
 			len(gates), shortList(gates), len(gates)))
 	}
 	if len(problems) > 0 {
-		d.add("hooks", fail, strings.Join(problems, "; "), governorCommand("install"))
+		d.add("hooks", fail, strings.Join(problems, "; "), installFix)
 		return
 	}
 	// Every file above can be right and none of it loaded. A marketplace plugin of the same
@@ -1340,6 +1374,11 @@ func scanHooks(src hookSource) ([]hookRef, error) {
 				if !ok || !isGovernorBinary(bin) {
 					continue
 				}
+				// The git copy's shim (GOV-B71) is not a second binary: it execs the one in
+				// the data directory, so that is the binary this hook runs.
+				if src.pluginData != "" && samePath(bin, filepath.Join(src.pluginRoot, "bin", shimName)) {
+					bin = filepath.Join(src.pluginData, "bin", installedBinaryName)
+				}
 				out = append(out, hookRef{
 					event: event, matcher: entry.Matcher, command: h.Command,
 					bin: bin, args: args, source: src.path,
@@ -1373,6 +1412,16 @@ func splitHookCommand(cmd string, src hookSource) (bin, args string, ok bool) {
 	if cmd == "" {
 		return "", "", false
 	}
+	// The git copy's two shapes (GOV-B71): the guard every hook but SessionStart runs, and the
+	// shim's path in double quotes. Both are read for what they run and nothing else.
+	if bin, args, ok := parseGuardedCommand(cmd); ok {
+		return bin, args, true
+	}
+	if rest, ok := strings.CutPrefix(cmd, `"`); ok {
+		if bin, args, ok := strings.Cut(rest, `"`); ok && !strings.ContainsAny(bin+args, "#;&|<>$`\"'*?") {
+			return bin, strings.TrimSpace(args), true
+		}
+	}
 	if strings.ContainsAny(cmd, "#;&|<>$`\"'*?") {
 		return "", "", false
 	}
@@ -1394,9 +1443,13 @@ func expandHookVars(cmd string, src hookSource) string {
 	if root == "" {
 		root = src.pluginRoot
 	}
+	data := os.Getenv(config.DataDirEnv)
+	if data == "" {
+		data = src.pluginData
+	}
 	for _, v := range []struct{ name, value string }{
 		{"CLAUDE_PLUGIN_ROOT", root},
-		{"CLAUDE_PLUGIN_DATA", os.Getenv(config.DataDirEnv)},
+		{"CLAUDE_PLUGIN_DATA", data},
 	} {
 		if v.value == "" {
 			continue
@@ -1471,7 +1524,7 @@ func (d *diagnosis) checkOneMatcher(w wantedHook) {
 	}
 	want := strings.Join(w.covers, "|")
 
-	fix := fmt.Sprintf("set \"matcher\": %q on that hook, or re-run: %s", want, governorCommand("install"))
+	fix := fmt.Sprintf("set \"matcher\": %q on that hook, or re-run: %s", want, installCommand())
 
 	if ref.matcher == "" {
 		// An absent matcher is not a missing hook — the harness runs an unmatched hook for
@@ -1549,7 +1602,7 @@ func (d *diagnosis) checkProtocol() {
 	}
 	detail += " — every hook is failing open, so nothing is governed"
 	d.add("protocol", fail, detail,
-		"restart the daemon on the same build as the hooks: "+governorCommand("install"))
+		"restart the daemon on the same build as the hooks: "+installCommand())
 }
 
 // checkBinary compares the binary the hooks run with the one running this check.
@@ -1593,7 +1646,7 @@ func (d *diagnosis) checkBinary() {
 		d.add("binary", fail,
 			fmt.Sprintf("the hooks point at %d different binaries: %s",
 				len(bins), shortList(sortedKeys(bins))),
-			governorCommand("install"))
+			installCommand())
 		return
 	}
 	bin := sortedKeys(bins)[0]
@@ -1627,7 +1680,7 @@ func (d *diagnosis) checkBinary() {
 		// could not look". Passing here is how a check that cannot verify starts lying.
 		d.add("binary", unverified,
 			fmt.Sprintf("cannot compare %s with this build (%v)", short(bin), err),
-			governorCommand("install"))
+			installCommand())
 		return
 	}
 	if same {
@@ -1641,7 +1694,7 @@ func (d *diagnosis) checkBinary() {
 	if err != nil {
 		d.add("binary", fail,
 			fmt.Sprintf("%s did not answer `version` (%v)", short(bin), err),
-			governorCommand("install"))
+			installCommand())
 		return
 	}
 	var diffs []string
@@ -1658,7 +1711,7 @@ func (d *diagnosis) checkBinary() {
 		d.add("binary", fail,
 			fmt.Sprintf("the hooks run %s, which is a different build: %s",
 				short(bin), strings.Join(diffs, ", ")),
-			governorCommand("install"))
+			installCommand())
 		return
 	}
 	// Every number matches and the bytes do not: a different build wearing the same version.
@@ -1668,7 +1721,7 @@ func (d *diagnosis) checkBinary() {
 	d.add("binary", fail,
 		fmt.Sprintf("the hooks run %s, a DIFFERENT BUILD reporting the same version (%s) — "+
 			"the install is stale", short(bin), v.binary),
-		governorCommand("install"))
+		installCommand())
 }
 
 // checkDaemonBuild compares the build of the RUNNING DAEMON with the binary the hooks run.
@@ -1711,26 +1764,26 @@ func (d *diagnosis) checkDaemonBuild() {
 		d.add("build", fail,
 			fmt.Sprintf("%s predates build reporting, so it is an older build than the hooks run (%s) — "+
 				"fixes since it started are not running", running, short(bin)),
-			governorCommand("install"))
+			installCommand())
 		return
 	case buildUnknown:
 		d.add("build", unverified,
 			fmt.Sprintf("%s could not read its own executable, so its build is unknown", running),
-			governorCommand("install"))
+			installCommand())
 		return
 	}
 	want, err := digest(bin)
 	if err != nil {
 		d.add("build", unverified,
 			fmt.Sprintf("cannot read %s to compare with the daemon's build (%v)", short(bin), err),
-			governorCommand("install"))
+			installCommand())
 		return
 	}
 	if d.reply.Build != want {
 		d.add("build", fail,
 			fmt.Sprintf("%s is build %s, but the hooks run build %s (%s) — the daemon is stale",
 				running, shortBuild(d.reply.Build), shortBuild(want), short(bin)),
-			governorCommand("install"))
+			installCommand())
 		return
 	}
 	d.add("build", pass,
@@ -1763,7 +1816,7 @@ func (d *diagnosis) hookedBinary() (string, bool) {
 // check read only one side. checkCalibration still reads the file and checkBudget still reads
 // the daemon; this is the line that reads both and fails when they disagree.
 //
-// THE FIX IS governorCommand("install") AND IT WORKS BECAUSE inspectDaemon APPLIES THE SAME PREDICATE.
+// THE FIX IS installCommand() AND IT WORKS BECAUSE inspectDaemon APPLIES THE SAME PREDICATE.
 // `governor install` replaces a running daemon whose loaded config differs from disk exactly
 // as it replaces one whose build differs, so the fix line clears the finding — GOV-43's rule
 // that a fix line must name the command that actually clears it, held here too.
@@ -1777,7 +1830,7 @@ func (d *diagnosis) checkDaemonConfig() {
 		d.add(name, skip, "the daemon speaks another protocol (see protocol above)", "")
 		return
 	}
-	fix := governorCommand("install")
+	fix := installCommand()
 	if d.reply.Config == nil {
 		// Older than config reporting. That is NOT always a stale build the check above has
 		// caught: a doctor newer than the hooks meets a daemon of the hooks' build, which
@@ -1829,6 +1882,27 @@ func (d *diagnosis) checkDaemonConfig() {
 // name a command that runs this binary. When doctor is newer than the hooked binary this is
 // still GOV-43's fix — doctor's own path — and when it is the hooked binary it is that path,
 // which is the build already hooked and the one a reinstall should restart.
+// installCommand is the fix that replaces the running daemon with the hooked build.
+//
+// On the install route that is `governor install`, which replaces a daemon whose build or
+// loaded config differs. On the plugin-only route (GOV-B71) nothing named install exists and
+// running one would write a second plugin tree; the plugin's binary is replaced by the plugin,
+// and a stopped daemon is restarted by the next spawn's gate on whatever binary the hooks run
+// (lazystart.go). So the fix is to stop it.
+func installCommand() string {
+	home, err := os.UserHomeDir()
+	if err == nil {
+		if _, ok := ourGitCopy(home); ok {
+			pid := daemonPIDFile
+			if dir, err := transport.StateDir(); err == nil {
+				pid = short(filepath.Join(dir, daemonPIDFile))
+			}
+			return "kill $(cat " + pid + ") — the next spawn restarts the daemon on the plugin's binary"
+		}
+	}
+	return governorCommand("install")
+}
+
 func governorCommand(sub string) string {
 	self, err := os.Executable()
 	if err != nil {
@@ -2009,11 +2083,11 @@ func (d *diagnosis) checkLeases() {
 	// a daemon only when none is answering, so telling someone to run it while the stuck one
 	// is still up would name a command that does nothing. The pid file GOV-21 added is what
 	// makes the first half precise.
-	fix := "restart the daemon to clear them: kill $(cat " + short(d.pidPath()) + ") && " + governorCommand("install")
+	fix := "restart the daemon to clear them: kill $(cat " + short(d.pidPath()) + ") && " + installCommand()
 	if ownerless > 0 {
 		// The cause, not the symptom: an ownerless lease means the session was never
 		// registered, which means the SessionStart hook did not run.
-		fix = "register sessions so their leases can be reclaimed — check the SessionStart hook is wired: " + governorCommand("install")
+		fix = "register sessions so their leases can be reclaimed — check the SessionStart hook is wired: " + installCommand()
 	}
 	d.add("leases", fail,
 		fmt.Sprintf("%d of %d leases cannot be reclaimed by their owner: %s",

@@ -10,6 +10,7 @@ import (
 	"math"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -331,6 +332,65 @@ func TestGateFailsOpen(t *testing.T) {
 					t.Errorf("stderr = %q, want it to mention %q or %q", diag, tt.wantDiag, budgetExpired)
 				default:
 					t.Errorf("stderr = %q, want it to mention %q", diag, tt.wantDiag)
+				}
+			})
+		}
+	}
+
+	// NO BINARY AT ALL (GOV-B71). The plugin installed from git carries no binary until its
+	// first SessionStart has downloaded one, and a download can fail, be partial, or never
+	// verify. Every hook in that tree, the gate first, is then the guard in plugintree.go
+	// with nothing behind it. Claude Code runs it as /bin/sh -c (hook-surface.md section
+	// 31.1), so it is run exactly that way here, from the committed hooks.json: exit 0, nothing
+	// on stdout, nothing on stderr (a non-zero exit or stderr is a hook error shown to the
+	// person on every spawn), and inside the ceiling.
+	for _, shape := range []struct {
+		name  string
+		stage func(t *testing.T, bin string)
+	}{
+		{"no binary downloaded yet", func(t *testing.T, bin string) {}},
+		{"a partial download, never made executable", func(t *testing.T, bin string) {
+			writeFileT(t, bin, "\x7fELF truncated")
+			if err := os.Chmod(bin, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		raw, err := os.ReadFile(treePath("hooks", "hooks.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			Hooks map[string][]struct {
+				Hooks []struct{ Command string } `json:"hooks"`
+			} `json:"hooks"`
+		}
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		for event, entries := range doc.Hooks {
+			if event == "SessionStart" {
+				continue // the shim, held to the same contract by plugintree_test.go
+			}
+			command := entries[0].Hooks[0].Command
+			t.Run(shape.name+"/"+event, func(t *testing.T) {
+				data := t.TempDir()
+				shape.stage(t, filepath.Join(data, "bin", installedBinaryName))
+				expanded := strings.ReplaceAll(command, "${CLAUDE_PLUGIN_DATA}", data)
+				cmd := exec.Command("/bin/sh", "-c", expanded)
+				cmd.Stdin = strings.NewReader(samplePayload)
+				var stdout, stderr bytes.Buffer
+				cmd.Stdout, cmd.Stderr = &stdout, &stderr
+				var runErr error
+				took := timed(func() { runErr = cmd.Run() })
+				if runErr != nil {
+					t.Errorf("%q: %v; a non-zero hook is an error shown on every spawn", expanded, runErr)
+				}
+				if stdout.Len() != 0 || stderr.Len() != 0 {
+					t.Errorf("stdout %q, stderr %q; want both empty", stdout.String(), stderr.String())
+				}
+				if took.exceeds(failOpenCeiling) {
+					t.Errorf("took %v, want under %v", took, failOpenCeiling)
 				}
 			})
 		}

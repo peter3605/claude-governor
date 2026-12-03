@@ -48,12 +48,7 @@ func TestTheMarketplaceManifestPointsAtThisTree(t *testing.T) {
 	var m struct {
 		Name    string `json:"name"`
 		Plugins []struct {
-			Name   string `json:"name"`
-			Source struct {
-				Source  string `json:"source"`
-				Command string `json:"command"`
-				Mode    string `json:"mode"`
-			} `json:"source"`
+			Name string `json:"name"`
 		} `json:"plugins"`
 	}
 	if err := json.Unmarshal(raw, &m); err != nil {
@@ -72,16 +67,15 @@ func TestTheMarketplaceManifestPointsAtThisTree(t *testing.T) {
 	if strings.HasPrefix(e.Name, "claude-") {
 		t.Errorf("plugin name %q carries the prefix Claude Code reserves for Anthropic's own plugins", e.Name)
 	}
-	if e.Source.Source != "command" || e.Source.Mode != "link" || e.Source.Command != pluginPathCommand {
-		t.Errorf("source is %+v; want a command source running %q in link mode", e.Source, pluginPathCommand)
-	}
-	sub := strings.TrimPrefix(pluginPathCommand, installedBinaryName+" ")
+	// The source itself, a relative path to the git copy, is TestTheMarketplaceEntryIsTheGitCopy's
+	// (GOV-B71). plugin-path stays a subcommand: a machine that accepted the old command source
+	// runs it until its marketplace updates.
 	for _, c := range commands {
-		if c.name == sub {
+		if c.name == "plugin-path" {
 			return
 		}
 	}
-	t.Errorf("the entry runs %q, and %q is not a subcommand of this binary", pluginPathCommand, sub)
+	t.Error("plugin-path is no longer a subcommand; a machine still on the command source would fail every session start")
 }
 
 // stageLegacyTree writes a plugin tree under the old name the way a pre-rename install did.
@@ -237,4 +231,66 @@ func TestUninstallNamesTheMarketplaceRegistration(t *testing.T) {
 	if out := uninstallOK(t); !strings.Contains(out, "claude plugin uninstall "+id) {
 		t.Errorf("uninstall does not name the marketplace registration it left:\n%s", out)
 	}
+}
+
+// gitCopy stages the plugin-only route (GOV-B71) the way Claude Code leaves it: the committed
+// plugin/ tree copied into the cache, registered with no sourceProducerPath.
+func (w *world) gitCopy() (root, data string) {
+	w.t.Helper()
+	root = filepath.Join(w.home, ".claude", "plugins", "cache", marketplaceName, pluginName, "9.9.9")
+	for _, name := range []string{filepath.Join(".claude-plugin", "plugin.json"), filepath.Join("hooks", "hooks.json"),
+		".mcp.json", filepath.Join("bin", shimName)} {
+		raw, err := os.ReadFile(treePath(name))
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		writeFileT(w.t, filepath.Join(root, name), string(raw))
+	}
+	if err := os.Chmod(filepath.Join(root, "bin", shimName), 0o755); err != nil {
+		w.t.Fatal(err)
+	}
+	id := pluginName + "@" + marketplaceName
+	writeFileT(w.t, installedPluginsPath(w.home),
+		`{"version": 2, "plugins": {"`+id+`": [{"scope": "user", "installPath": "`+root+`"}]}}`)
+	return root, marketplaceDataDir(w.home)
+}
+
+// TestDoctorReadsTheGitCopy: on the plugin-only route doctor reads the copy's hooks, resolves
+// the guard and the shim to the downloaded binary, and never sends anyone to `governor install`.
+func TestDoctorReadsTheGitCopy(t *testing.T) {
+	t.Run("before the first download", func(t *testing.T) {
+		w := newWorld(t)
+		_, data := w.gitCopy()
+		writeFileT(t, filepath.Join(data, "fetch.err"), "could not download https://example/checksums.txt\n")
+		_, found, out := doctor(t)
+		got := want(t, found, "hooks", "FAIL", out)
+		if !strings.Contains(got.detail, "not in") || !strings.Contains(got.detail, "could not download") {
+			t.Errorf("the finding does not say the binary is not downloaded and why: %q", got.detail)
+		}
+		if !strings.Contains(got.fix, "new Claude Code session") || strings.Contains(got.fix, "install") {
+			t.Errorf("the fix is %q; on this route it is a new session, not an install", got.fix)
+		}
+	})
+	t.Run("after it", func(t *testing.T) {
+		w := newWorld(t)
+		_, data := w.gitCopy()
+		copyOfSelf(t, mkdir(t, filepath.Join(data, "bin")), installedBinaryName)
+		_, found, out := doctor(t)
+		if got := want(t, found, "hooks", "ok", out); !strings.Contains(got.detail, "all 8 registered") {
+			t.Errorf("hooks: %q", got.detail)
+		}
+		// The shim and the guard are one binary, not two.
+		want(t, found, "binary", "ok", out)
+	})
+	t.Run("beside a governor install", func(t *testing.T) {
+		w := newWorld(t)
+		w.skillsRoot()
+		_, data := w.gitCopy()
+		copyOfSelf(t, mkdir(t, filepath.Join(data, "bin")), installedBinaryName)
+		_, found, out := doctor(t)
+		// The tree is shadowed by the copy and does not load, so the gate runs once.
+		if got := want(t, found, "hooks", "ok", out); strings.Contains(got.detail, "places") {
+			t.Errorf("hooks: %q", got.detail)
+		}
+	})
 }

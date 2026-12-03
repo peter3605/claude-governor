@@ -1,4 +1,4 @@
-bin/
+/bin/
 dist/
 *.jsonl
 # ...except the classifier's fixture, which is REAL commands sampled from this machine's

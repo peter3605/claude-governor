@@ -246,21 +246,23 @@ invoked, which is too late to change a decision already made
 
 ## Install routes
 
-There are three ways in, and all of them end with one plugin, `build-governor`, under
-`~/.claude/skills/build-governor/`, and one binary inside it
+There are three ways in. The first two end with one plugin, `build-governor`, under
+`~/.claude/skills/build-governor/`, and one binary inside it. The third is the plugin alone,
+copied from git, with its binary in the plugin's data directory
 ([§9](design.md#9-package), [§13](design.md#13-install-onboarding-and-upgrade)):
 
 1. **`install.sh`.** Downloads the binary for this OS and architecture and hands off to
    `governor install`.
 2. **Homebrew.** `brew install` supplies the binary on `PATH`, and you then run
    `governor install`.
-3. **The Claude Code plugin marketplace.** After either of the above, the marketplace entry
-   runs `governor plugin-path` and links to the tree `governor install` already wrote. It
-   carries no second copy, so the two registrations cannot double up. A person accepts that
-   command once, in their own terminal
+3. **The Claude Code plugin marketplace, on its own.** `claude plugin install` copies the
+   plugin from git. Its first session start downloads the release binary into the plugin's data
+   directory and verifies it, and every hook runs that binary. With nothing installed it
+   exits 0 and the spawn goes through. On a machine that also ran `governor install`, the plugin
+   runs that binary instead of downloading one
    ([§13.2a](design.md#132a-the-marketplace-route-and-why-the-plugin-is-build-governor)).
 
-Whichever route you take, `governor install` writes the plugin, merges a `statusLine` into
+On the first two routes, `governor install` writes the plugin, merges a `statusLine` into
 `settings.json` after backing it up, starts the daemon, calibrates, and then runs
 `governor doctor` to check its own work ([§13.2](design.md#132-command-surface)). Running it
 twice changes nothing the second time. `governor uninstall` reverses all of it, restoring your

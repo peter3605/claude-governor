@@ -297,6 +297,20 @@ CHANGELOG heading, so the entry's PR fails CI until they agree. That is delibera
 what a stranger reads before installing, and it should never advertise a release other than the
 one `install.sh` fetches. Merging the PR republishes the page (`.github/workflows/pages.yml`).
 
+**And regenerate the plugin's manifest in the same pull request.** `plugin/.claude-plugin/plugin.json`
+names the release the marketplace plugin downloads (design.md §13.2a), and
+`TestThePluginTreeIsGenerated` holds its version to the newest CHANGELOG heading:
+
+```sh
+GOVERNOR_WRITE_PLUGIN_TREE=1 go test -run TestThePluginTreeIsGenerated ./cmd/governor
+```
+
+Merging that PR publishes the new version to every marketplace install **before the tag exists**.
+A machine whose marketplace updates in that window tries to download a release that is not
+there yet. That fails open: nothing is installed, the session says the download failed, and the
+next session start tries again. So tag promptly after the merge, and do not merge the entry for a
+release you are not about to tag.
+
 ### 2. Tag a green `main` with an annotated tag
 
 ```sh

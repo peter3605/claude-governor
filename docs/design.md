@@ -3770,24 +3770,62 @@ looks like, and the status line reports it as `4/4 slots` either way.
 
 ### 13.2a The marketplace route, and why the plugin is `build-governor`
 
-Measured in [hook-surface.md](hook-surface.md) §23; this is what follows from it.
+Measured in [hook-surface.md](hook-surface.md) §23 and §31; this is what follows from it.
 
-**One tree, two registrations.** `governor install` is the only writer of the plugin. The
-marketplace entry in `.claude-plugin/marketplace.json` is a `command` source running `governor
-plugin-path` in link mode, so a marketplace install loads the very tree install wrote, through a
-cache directory of symlinks into it, and runs the one binary. A copy source could not work: a
-marketplace plugin's files come from git and `bin/governor` is in no repository. Homebrew
-supplies the binary on `PATH` for that command; `install.sh` does the same through
-`~/.local/bin`. The marketplace route is therefore `brew install` then `governor install` then
-`claude plugin install build-governor@claude-governor`, with the last step accepted by a person
-in their own terminal — Claude Code refuses to accept a command source from inside a session.
+**The plugin is the whole install (GOV-B71).** The marketplace entry in
+`.claude-plugin/marketplace.json` is a relative path, `./plugin`, so `claude plugin marketplace
+add peter3605/claude-governor` then `claude plugin install build-governor@claude-governor` copies
+the committed `plugin/` tree from git. Nothing is run beforehand and nothing waits for a person
+to accept a command in a terminal: a copy source installs from inside a session (§31.3). That
+tree carries no binary, since `bin/governor` is a build artefact in no repository (§23.2). It
+carries a shim at `plugin/bin/governor` instead:
+
+- **On SessionStart** the shim makes sure `${CLAUDE_PLUGIN_DATA}/bin/governor` is the release
+  binary for the version in the tree's `plugin.json`, which is the newest CHANGELOG entry (a test
+  holds the two together). When it is missing or older, a detached child downloads
+  `governor-<os>-<arch>` and that release's `checksums.txt` from GitHub, checks the digest,
+  renames the file into place and runs `calibrate --no-probe`. The hook itself returns at once
+  and tells the person, through `systemMessage`, that this session is not governed and the
+  next one will be, or why the last download failed. The child survives the hook and the
+  session (§31.2), so the download sits outside every hook budget.
+- **Every other hook, and the MCP server, run the downloaded binary directly**, through a guard
+  written into the command string: `B="${CLAUDE_PLUGIN_DATA}/bin/governor"; [ -x "$B" ] || exit
+  0; exec "$B" gate`. Claude Code already runs every hook as `/bin/sh -c` (§31.1), so the guard
+  starts no process and `exec` replaces the shell with the Go binary. The gate's hot path is
+  Go and only Go, as it is on the install route. With no binary, or a partial one, every hook
+  exits 0 with nothing on stdout or stderr: ungoverned, never stalled, and no hook error shown
+  on every spawn. `TestGateFailsOpen` runs both shapes from the committed `hooks.json`.
+- **The slash command needs no second copy.** `commands/governor.md` runs
+  `${CLAUDE_PLUGIN_ROOT}/bin/governor`, which is the binary in the installed tree and the shim
+  in the git copy. The shim passes anything but `session start` to the binary.
+- **Upgrade** is a new `plugin.json` version. Claude Code updates the copy, the next SessionStart
+  downloads the new binary and renames it over the old one, and a daemon running from a file in
+  the data directory exits when that file is replaced (`binarywatch.go`). The next spawn's gate
+  starts the new build (§13.4's versioned protocol covers the overlap: ungoverned, never stalled).
+
+**What the route gives up.** There is no status line, because a plugin's own `settings.json`
+cannot set `statusLine` (§31.4, measured) and this route writes nothing into the user's
+`settings.json`. The README gives the one entry to add by hand. `doctor`, `calibrate` and the
+rest are run as `~/.claude/plugins/data/build-governor-claude-governor/bin/governor <cmd>`, since
+nothing is put on `PATH`. The slash command covers status and the overrides.
+
+**The install route is unchanged, and the two coexist.** `install.sh` or Homebrew, then
+`governor install`, still writes `~/.claude/skills/build-governor/` with the binary in it and
+merges the status line. When that tree is present, the shim does not download anything: it links
+`${CLAUDE_PLUGIN_DATA}/bin/governor` to the installed binary, so the hooks, the daemon and the
+status line run one binary that `governor install` keeps current. The marketplace copy takes
+precedence over the skills-dir tree (§23.1), so its hooks are the ones that run and the tree's
+are listed "Not loaded". `doctor` reads the copy's `hooks.json` in place of the tree's and counts
+the gate once. A machine that accepted the old command source keeps running `governor
+plugin-path` until its marketplace updates, which is why that subcommand stays.
 
 **Both registrations cannot double-load, and that rests on one name.** Claude Code loads one
 plugin per manifest name: the marketplace copy takes precedence and the skills-dir copy is
-listed "Not loaded". Because both point at the same files, the shadowed row is cosmetic. A
-marketplace copy that is NOT a link to this tree would take the hooks away from it, so `doctor`
-fails the hooks check on any `build-governor@<marketplace>` whose `sourceProducerPath` is not the
-installed tree, and names the `claude plugin uninstall` that removes it.
+listed "Not loaded". Our own copy runs the installed binary through the shim's link, so the
+shadowed row is cosmetic. A copy from any OTHER marketplace would take the hooks away from the
+tree with a binary nobody manages, so `doctor` fails the hooks check on any
+`build-governor@<marketplace>` that is neither our git copy nor a link to the installed tree, and
+names the `claude plugin uninstall` that removes it.
 
 **The rename.** Claude Code reserves the `claude-` prefix for plugin names (§23.5), so the plugin
 is `build-governor`. The repository, the binary, the project and the marketplace keep their
@@ -3801,7 +3839,8 @@ than one file. The old tree is removed only when it is provably ours: its manife
 (`installed_plugins.json`, `settings.json`'s `enabledPlugins` and `extraKnownMarketplaces`, the
 plugin cache). `governor uninstall` names it and the command that removes it rather than
 editing those files, and the byte-identical uninstall guarantee is stated for the `install.sh`
-route. Left behind, the registration is inert: `plugin-path` finds no tree and exits non-zero.
+route. Left behind, the registration is not inert any more: the git copy's shim downloads its
+own binary at the next session start and governs from it. `governor uninstall` says so.
 
 ### 13.3 What touches the user's machine
 
@@ -3841,7 +3880,13 @@ Uninstall is only verifiable if this list is exhaustive, so it is normative.
 | `~/.claude/governor/samples.pre-bound-<ts>.jsonl` | rotation, setting aside a log written before the bound existed (GOV-B26) | uninstall `--purge` only |
 | `~/.claude/governor/` | daemon (`transport.Listen`) | uninstall, only once it is empty; `--purge` regardless |
 | `~/.claude/plugins/data/build-governor-skills-dir/` (`${CLAUDE_PLUGIN_DATA}`: the onboarding marker) | Claude Code creates it; the governor writes `onboarded`. Builds before GOV-44 could resolve `config.json` here, though no writer of it ran in a plugin context | uninstall `--purge` only |
-| `~/.claude/plugins/data/build-governor-claude-governor/` (`${CLAUDE_PLUGIN_DATA}` when the plugin loaded through the marketplace entry) | Claude Code creates it; the governor writes `onboarded` | uninstall `--purge` only |
+| `~/.claude/plugins/data/build-governor-claude-governor/` (`${CLAUDE_PLUGIN_DATA}` when the plugin loaded through the marketplace entry) | Claude Code creates it; the governor writes `onboarded`; on the plugin-only route the shim writes the five rows below | `claude plugin uninstall` (unless `--keep-data`); uninstall `--purge` |
+| `…/build-governor-claude-governor/bin/governor` (plugin-only route, §13.2a) | the shim, on SessionStart: the release binary for the plugin's version, verified against that release's `checksums.txt` and renamed into place. A **symlink** to `~/.claude/skills/build-governor/bin/governor` instead when that exists | `claude plugin uninstall`; the shim replaces it on an upgrade and removes a dangling link |
+| `…/build-governor-claude-governor/bin/VERSION` | the shim: the version it downloaded, or `linked <path>` | as above |
+| `…/build-governor-claude-governor/bin/.governor.<pid>`, `.checksums.<pid>`, `.link.<pid>` | the shim, staging the two rows above | the shim, on every ending of a download; `claude plugin uninstall` |
+| `…/build-governor-claude-governor/fetch.lock/` | the shim, while one download runs | the download, on every ending; a lock older than ten minutes is taken over |
+| `…/build-governor-claude-governor/fetch.err` | the shim: why the last download failed, shown at the next session start and by `doctor` | the next download that succeeds; `claude plugin uninstall` |
+| `~/.claude/plugins/cache/claude-governor/build-governor/<version>/` (the git copy of `plugin/`, plugin-only route) | Claude Code, `claude plugin install` | Claude Code, `claude plugin uninstall` (it leaves the directory with an `.orphaned_at` marker; that is Claude Code's cache) |
 | `~/.claude/plugins/data/claude-governor-skills-dir/` (`${CLAUDE_PLUGIN_DATA}` under the plugin's name before the rename) | an install from before GOV-19 | uninstall `--purge` only |
 | `~/.claude/skills/claude-governor/` (the whole tree an install from before the rename wrote) | an install from before GOV-19 | **install**, and uninstall — only when its manifest is named `claude-governor` and it holds a governor binary |
 
@@ -3852,6 +3897,15 @@ proof (GOV-35) checks against, exactly as an omission does. It came back in the 
 that made install write the file, which is this document's standing rule for every path.
 `TestSectionThirteenThreeNamesTheSkill` now holds the row to the installer, and
 `scripts/clean-install-in-container.sh` asserts it against a real install.
+
+**The plugin-only route (GOV-B71) is removed by Claude Code, not by `governor uninstall`.**
+`claude plugin uninstall build-governor@claude-governor` deletes the copy and
+`${CLAUDE_PLUGIN_DATA}`, binary included (hook-surface.md §31.5). The daemon a gate started from
+that binary notices within ten seconds that its executable is gone and exits, removing `sock`
+and `daemon.pid` on the way (`binarywatch.go`, measured: 9 s). What is left is the state
+directory `~/.claude/governor/`: `config.json`, `daemon.log` and `daemon.start` at least, and the
+trace log if a build was gated. The README names the one command that removes it:
+`rm -rf ~/.claude/governor`. Nothing on this route touches `~/.claude/settings.json`.
 
 Four rows carry a condition, and each condition is the difference between "removes everything
 it added" and "removes things it did not":

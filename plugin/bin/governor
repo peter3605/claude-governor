@@ -1,0 +1,191 @@
+#!/bin/sh
+# build-governor's shim, for the plugin installed from git (GOV-B71, design.md section 13.2a).
+#
+# A marketplace plugin's files come from git, and the governor binary is in no repository
+# (docs/hook-surface.md section 23.2). This shim is the part of the plugin that is not the
+# binary. It runs in two places only:
+#
+#   governor session start   the SessionStart hook. Makes sure the release binary for this
+#                            plugin's version is in ${CLAUDE_PLUGIN_DATA}/bin, then hands the
+#                            hook to it.
+#   governor <anything>      the slash command, which runs ${CLAUDE_PLUGIN_ROOT}/bin/governor.
+#                            Passed through to the binary.
+#
+# IT IS NEVER ON THE SPAWN PATH. The gate and every other hook, and the MCP server, run the
+# binary directly through a guard written into hooks.json (section 31.1 measured that a hook
+# command is already run by /bin/sh, so the guard starts no process). This file runs once per
+# session.
+#
+# EVERY HOOK PATH EXITS 0. A missing, partial or unverified download leaves the session
+# ungoverned and says so; it never stalls a session. The download is detached and runs after
+# the hook has returned (section 31.2).
+
+repo="peter3605/claude-governor"
+data="${CLAUDE_PLUGIN_DATA:-}"
+self_dir=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
+root="${CLAUDE_PLUGIN_ROOT:-${self_dir%/bin}}"
+
+# Outside a hook (the slash command's shell does not carry CLAUDE_PLUGIN_DATA, section 24),
+# the data directory is derived the way Claude Code names it: data/<plugin>-<marketplace>,
+# beside cache/<marketplace>/<plugin>/<version>.
+if [ -z "$data" ]; then
+	version_dir=$root
+	plugin_dir=$(dirname "$version_dir")
+	market_dir=$(dirname "$plugin_dir")
+	plugins_dir=$(dirname "$market_dir")
+	if [ "$(basename "$plugins_dir")" = cache ]; then
+		data="$(dirname "$plugins_dir")/data/$(basename "$plugin_dir")-$(basename "$market_dir")"
+	fi
+fi
+
+bindir="$data/bin"
+bin="$bindir/governor"
+stamp="$bindir/VERSION"
+lock="$data/fetch.lock"
+errfile="$data/fetch.err"
+
+# The tree `governor install` writes. When it is there, its binary is the one to run: install
+# and brew keep it current, the daemon and the status line already run it, and a second copy
+# would be a second binary of a possibly different version on the same socket.
+installed="${HOME:-}/.claude/skills/build-governor/bin/governor"
+
+want=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$root/.claude-plugin/plugin.json" 2>/dev/null | head -n 1)
+
+say() {
+	# systemMessage is the one channel that reaches the person (section 16.1). The text is
+	# ours, and anything interpolated has its quotes and backslashes stripped first.
+	printf '{"systemMessage":"%s"}\n' "$1"
+}
+
+platform() {
+	case "$(uname -s)" in
+	Darwin) os=darwin ;;
+	Linux) os=linux ;;
+	*) return 1 ;;
+	esac
+	case "$(uname -m)" in
+	arm64 | aarch64) arch=arm64 ;;
+	x86_64 | amd64) arch=amd64 ;;
+	*) return 1 ;;
+	esac
+	echo "$os-$arch"
+}
+
+sha256() {
+	if command -v shasum >/dev/null 2>&1; then
+		shasum -a 256 "$1" | cut -d ' ' -f 1
+	elif command -v sha256sum >/dev/null 2>&1; then
+		sha256sum "$1" | cut -d ' ' -f 1
+	else
+		return 1
+	fi
+}
+
+fail() {
+	printf '%s\n' "$1" >"$errfile"
+	rm -f "$part" "$sums"
+	rmdir "$lock" 2>/dev/null
+	exit 0
+}
+
+download() {
+	part=""
+	sums=""
+	[ -n "$want" ] || fail "no version in $root/.claude-plugin/plugin.json"
+	plat=$(platform) || fail "no release binary for $(uname -s) $(uname -m)"
+	asset="governor-$plat"
+	# GOVERNOR_RELEASE_BASE is for the tests, which serve a release from a local server.
+	base="${GOVERNOR_RELEASE_BASE:-https://github.com/$repo/releases/download}/v$want"
+	mkdir -p "$bindir" || fail "cannot create $bindir"
+	part="$bindir/.governor.$$"
+	sums="$bindir/.checksums.$$"
+	curl -fsSL --connect-timeout 10 --max-time 300 -o "$sums" "$base/checksums.txt" ||
+		fail "could not download $base/checksums.txt"
+	curl -fsSL --connect-timeout 10 --max-time 300 -o "$part" "$base/$asset" ||
+		fail "could not download $base/$asset"
+	expect=$(awk -v a="$asset" '$2 == a { print $1 }' "$sums")
+	[ -n "$expect" ] || fail "checksums.txt for v$want has no line for $asset"
+	got=$(sha256 "$part") || fail "no shasum or sha256sum to verify the download with"
+	[ "$got" = "$expect" ] || fail "checksum mismatch for $asset v$want"
+	chmod 755 "$part" || fail "cannot make the download executable"
+	# rename(2) is atomic: a gate starting now runs the old binary or the new one, never half
+	# of either.
+	mv -f "$part" "$bin" || fail "cannot move the download into $bin"
+	printf '%s\n' "$want" >"$stamp"
+	rm -f "$sums" "$errfile"
+	rmdir "$lock" 2>/dev/null
+	# Defaults come from the machine (design.md section 13.1). --no-probe measures the
+	# hardware without loading it: a first session is no time to burn CPU in the background.
+	"$bin" calibrate --no-probe --quiet >/dev/null 2>&1
+	exit 0
+}
+
+start_download() {
+	mkdir -p "$data" 2>/dev/null || return
+	# One download at a time per data directory. A lock older than ten minutes belongs to a
+	# download that died without cleaning up; curl's own ceiling is five.
+	if ! mkdir "$lock" 2>/dev/null; then
+		if [ -n "$(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null)" ]; then
+			rmdir "$lock" 2>/dev/null
+			mkdir "$lock" 2>/dev/null || return
+		else
+			return
+		fi
+	fi
+	nohup "$0" __download </dev/null >/dev/null 2>&1 &
+}
+
+# Point the data directory's binary at the installed tree's, replacing a download.
+link_installed() {
+	mkdir -p "$bindir" 2>/dev/null || return 1
+	[ -L "$bin" ] && [ "$(readlink "$bin")" = "$installed" ] && return 0
+	ln -sf "$installed" "$bindir/.link.$$" 2>/dev/null || return 1
+	mv -f "$bindir/.link.$$" "$bin" || return 1
+	printf 'linked %s\n' "$installed" >"$stamp"
+	rm -f "$errfile"
+}
+
+if [ "$1" = __download ]; then
+	[ -n "$data" ] || exit 0
+	download
+fi
+
+if [ "$1 $2" != "session start" ]; then
+	# The slash command, or a person. Not a hook, so a missing binary is an error.
+	if [ -n "$data" ] && [ -x "$bin" ]; then
+		exec "$bin" "$@"
+	fi
+	if [ -x "$installed" ]; then
+		exec "$installed" "$@"
+	fi
+	echo "governor: the binary is not installed yet. Start a new Claude Code session to download it${data:+ into $bindir}." >&2
+	exit 1
+fi
+
+# --- the SessionStart hook ---------------------------------------------------------------
+
+[ -n "$data" ] || exit 0
+export GOVERNOR_ROUTE=plugin
+
+if [ -x "$installed" ]; then
+	link_installed
+elif [ -L "$bin" ]; then
+	# A link left by a `governor install` that has since been uninstalled.
+	rm -f "$bin" "$stamp"
+fi
+
+if [ -x "$bin" ]; then
+	# Present: run it now, and fetch this plugin's version in the background when it is a
+	# download of another one. The protocol is versioned, so a gate of one version and a
+	# daemon of another is an ungoverned spawn, never a stalled one.
+	[ -L "$bin" ] || [ "$(cat "$stamp" 2>/dev/null)" = "$want" ] || start_download
+	exec "$bin" "$@"
+fi
+
+start_download
+if [ -s "$errfile" ]; then
+	say "build-governor: the governor binary could not be installed ($(head -n 1 "$errfile" | tr -d '"\\')). This session is not governed. Retrying in the background."
+else
+	say "build-governor: downloading the governor binary${want:+ (v$want)} in the background. This session is not governed; the next one will be."
+fi
+exit 0

@@ -351,3 +351,21 @@ func TestSessionStartFailsOpenInsideItsCeiling(t *testing.T) {
 		})
 	}
 }
+
+// TestThePluginRouteIsToldItsOwnWayOut (GOV-B71): a person who installed only the plugin has
+// no `governor` on PATH and no status line, so their notice names the plugin command that
+// removes it and does not describe a line they cannot see.
+func TestThePluginRouteIsToldItsOwnWayOut(t *testing.T) {
+	t.Setenv(routeEnv, "plugin")
+	got := noticeForRoute()
+	if !strings.Contains(got, "claude plugin uninstall "+pluginName+"@"+marketplaceName) {
+		t.Errorf("the plugin route's notice does not name `claude plugin uninstall`:\n%s", got)
+	}
+	if strings.Contains(got, "governor uninstall") || strings.Contains(got, "`3/5 slots`") {
+		t.Errorf("the plugin route's notice names a command or a status line it does not have:\n%s", got)
+	}
+	t.Setenv(routeEnv, "")
+	if noticeForRoute() != onboardingNotice {
+		t.Error("the install route's notice changed")
+	}
+}
