@@ -290,3 +290,41 @@ func readBounded(path string) ([]byte, error) {
 	}
 	return io.ReadAll(io.LimitReader(f, maxRegistryFile))
 }
+
+// SessionOf returns the session_id of the live Claude Code session whose claude process is
+// pid, read from that process's own registry file, or "" when there is no such session. An
+// empty dir uses SessionsDir.
+//
+// It exists for the advisory MCP server (GOV-B79), which is not a hook, never receives a hook
+// payload, and so has no other way to say which session is asking. Claude Code starts that
+// server as a direct child of the session's claude process (docs/hook-surface.md §20.8), so
+// the server's parent PID names the registry file, and the file's sessionId is the same value
+// every hook payload carries.
+//
+// THE FILE IS READ ON EVERY CALL, never cached, and the server's CLAUDE_CODE_SESSION_ID is
+// deliberately not read at all: /clear gives a running process a new session_id, the registry
+// follows it, and the environment variable — fixed when the server was spawned — does not
+// (§20.8). A cached answer would be wrong in the same way.
+//
+// Every failure is "" and never an error, because the caller's only use for one would be to
+// degrade to asking without a session, which is what "" already does. That includes a file
+// naming a different PID than the one asked about, and a process that is no longer the one the
+// file recorded: naming the wrong session is worse than naming none.
+func SessionOf(dir string, pid int) string {
+	if pid <= 1 {
+		// 1 is what getppid returns once the parent has exited and the child has been
+		// reparented to init (or launchd): there is no session left to ask for.
+		return ""
+	}
+	if dir == "" {
+		dir = SessionsDir()
+	}
+	if dir == "" {
+		return ""
+	}
+	s, why := readRegistryEntry(filepath.Join(dir, strconv.Itoa(pid)+".json"))
+	if why != entryLive || s.PID != pid {
+		return ""
+	}
+	return s.ID
+}

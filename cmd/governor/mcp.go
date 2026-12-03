@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/peter3605/claude-governor/internal/signals"
 	"github.com/peter3605/claude-governor/internal/transport"
 )
 
@@ -150,6 +151,23 @@ type advice struct {
 	WaitHintMS int    `json:"wait_hint_ms"`
 	Reason     string `json:"reason"`
 }
+
+// askingSession names the session asking the advisory tool, or "" when it cannot.
+//
+// This process is not a hook and never sees a hook payload. Claude Code starts it as a direct
+// child of the session's claude process, one per session, and a subagent's tools/call reaches
+// the same process (docs/hook-surface.md §20.8). So the parent's entry in the harness's session
+// registry is the session — and, for a subagent, the parent session, which is also the session
+// the gate keys a subagent's build to (§2, GOV-B35).
+//
+// NOT CLAUDE_CODE_SESSION_ID. Claude Code does put one in this process's environment (2.1.333,
+// §20.8), but it is fixed at spawn and /clear does not update it: measured on a long-running
+// session, it named a session the daemon had already logged as ended. The registry follows
+// /clear; the variable does not.
+//
+// A variable so that tests can name the asker; TestMain makes it "" so no test reads the real
+// ~/.claude/sessions of whatever machine it runs on.
+var askingSession = func() string { return signals.SessionOf("", os.Getppid()) }
 
 func runMCP(_ []string, stdout, stderr io.Writer) int {
 	return serveMCP(os.Stdin, stdout, stderr, transport.Dial{}, adviseBudget)
@@ -333,15 +351,16 @@ func adviseOn(args requestBuildArgs, diag io.Writer, dialer transport.Dialer, bu
 		V:         protocolVersion,
 		Op:        "advise",
 		Principal: localPrincipal(),
-		// NO SESSION IS SENT, and that is deliberate rather than an omission. This process
-		// is not a hook and never receives a hook payload, so the only way it could name a
-		// session is an environment variable — and no environment variable carrying one was
-		// measured in hook-surface.md section 20.1, which recorded exactly what the harness
-		// puts in this process's environment. Nothing in advise reads it: the answer is
-		// about the machine, not about the asker. A later story that needs the correlation
-		// has a measured way to get it, `_meta.claudecode/toolUseId` on the tools/call
-		// (section 20.3), and should use that rather than guessing at a variable name.
-		Session: "",
+		// THE ASKER'S SESSION (GOV-B79), so the first-slot escape and fair share are read
+		// for the session the gate will key this build to, not for a session holding
+		// nothing. Before this, a session already holding a build was told yes under a cut
+		// and then refused by the gate's second-escape rule (design.md §6.1b).
+		//
+		// Resolved here, per call, and only for a command the gate would govern: /clear
+		// changes the session under a running server, and a command that is not
+		// build-shaped never needed to know. "" when it cannot be resolved, which is
+		// exactly the question asked before this story — the advice degrades open.
+		Session: askingSession(),
 		Kind:    in.kind,
 		Class:   in.class,
 		Slots:   in.weight,

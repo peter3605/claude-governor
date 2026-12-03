@@ -1902,9 +1902,83 @@ GOV-16 specifies and is deliberately not made here.
   safe one.
 - **What the harness does with a server that fails to start, or that answers `initialize`
   with a protocol version it did not offer.** The probe always answered, and always echoed.
-- **Whether `_meta.claudecode/toolUseId` is present on every `tools/call`** or only on some.
-  One call was observed.
-- **Linux**, as everywhere else in this file.
+- ~~**Whether `_meta.claudecode/toolUseId` is present on every `tools/call`** or only on some.
+  One call was observed.~~ Present on all five calls §20.8 observed, from the main thread and
+  from a subagent, and equal each time to that call's `PreToolUse` `tool_use_id`. Still five
+  calls, not a guarantee.
+- **Linux**, as everywhere else in this file. That includes §20.8's session registry.
+
+### 20.8 Which session is asking — measured for GOV-B79
+
+`governor mcp` asked the daemon with no session, because §20.1 found nothing in its
+environment that named one. That made the advice disagree with the gate for a session already
+holding a build (design.md §6.1b). This section measures the routes by which the server can
+name its session.
+
+**Provenance.** Claude Code **2.1.333**, macOS 25.4.0 darwin/arm64, 2026-12-03. There are two
+sources:
+- a live interactive session (this story's own session, running since 2026-11-30 and `/clear`ed
+  since);
+- two headless `claude -p` runs with a throwaway probe plugin loaded by `--plugin-dir`. Its
+  `.mcp.json` and Python stdio server are the same shape as §20.1's. On every message, the
+  server logged its PID, `getppid()`, `CLAUDE_CODE_SESSION_ID`, the registry entry
+  `~/.claude/sessions/<ppid>.json`, and the call's `_meta`. A `PreToolUse` hook matching the
+  probe tool, passed with `--settings`, logged each payload. Nothing was installed. The probe
+  lived in the session scratchpad.
+
+**1. The server is a direct child of the session's `claude` process.** Every call in both runs
+came from one server process whose `getppid()` had a registry entry, and that entry's
+`sessionId` was the run's `session_id` (from `--output-format json`, and on every hook
+payload). The live session shows the same parentage in `ps`: claude 93687 → `governor mcp`
+93853. Headless `-p` writes a registry entry too (`kind` reads `interactive`).
+
+**2. A subagent's call reaches the same server.** The second run's subagent called the probe
+tool. The call arrived at the same PID (54814) with the same parent, so the registry named the
+**parent** session, `79b72dac`. The subagent's own `PreToolUse` carried that same `session_id`,
+plus its `agent_id` (`ae08d17f…`). That is the session the gate keys a subagent's build to (§2,
+GOV-B35), so the two agree.
+
+```jsonc
+// probe log, run 2 (abridged)
+{"ev":"call","args":{"who":"subagent"},  "pid":54814,"ppid":54802,"registry":{"sessionId":"79b72dac-…"},
+ "meta":{"claudecode/toolUseId":"toolu_01U86YS6MdkoGAyYmRorqsp6"}}
+{"ev":"call","args":{"who":"main-after"},"pid":54814,"ppid":54802,"registry":{"sessionId":"79b72dac-…"},
+ "meta":{"claudecode/toolUseId":"toolu_019BFQwqMHVL2cNBsMSyaf5G"}}
+// PreToolUse payloads for the same two calls
+{"session_id":"79b72dac-…","agent_id":"ae08d17fb1bebd9c5","agent_type":"general-purpose","tool_use_id":"toolu_01U86YS6MdkoGAyYmRorqsp6"}
+{"session_id":"79b72dac-…","agent_id":null,"tool_use_id":"toolu_019BFQwqMHVL2cNBsMSyaf5G"}
+```
+
+**3. `CLAUDE_CODE_SESSION_ID` is now in the server's environment, but it goes stale on
+`/clear`.** 2.1.273 did not set it (§20.1); 2.1.333 does, along with
+`CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS`. In the headless runs it equalled the session. In the
+live session it did not:
+
+| Source, live session (claude PID 93687) | session |
+|---|---|
+| `governor mcp` 93853's `CLAUDE_CODE_SESSION_ID` | `6ada3c3f…`. daemon.log: `session 6ada3c3f… ended` at 2026-12-02 11:05:34 |
+| `~/.claude/sessions/93687.json` `sessionId` | `f7283cc2…` |
+| the transcript being written now | `f7283cc2….jsonl` |
+| `governor status`, the session the hooks registered | `f7283cc2…` |
+
+`/clear` gives a running `claude` process a new `session_id`. The registry file follows it;
+the environment of a server spawned before the `/clear` cannot. **So the variable is not used.
+The registry is read on every call and never cached.**
+
+**4. `_meta.claudecode/toolUseId` correlates too, but it needs more.** It was on every call and
+matched the `PreToolUse` `tool_use_id` each time. But the hook fires in a different process
+from the server, so using it would mean a `PreToolUse` hook on the advisory tool that stashes
+`tool_use_id → session_id` somewhere the server can read. That is a second hook on every
+session, for an answer the parent PID already gives. Not taken.
+
+**What shipped.** The parent-PID route: `signals.SessionOf(dir, os.Getppid())`, read per
+governed call. It is `""` when the file is missing, names another PID, fails the recycled-PID
+start-time check, has no `sessionId`, or when `getppid()` is 1 (the parent has gone). `""` is
+the old question, so the advice degrades open. See design.md §8.
+
+**Still unmeasured here.** Linux. A session started with `--resume` or `--continue` (it likely
+behaves like `/clear`, since the registry is per process, but that was not observed). A
+Claude Code that stops writing the registry: that is `""`, which is safe.
 
 ---
 
