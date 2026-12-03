@@ -345,7 +345,8 @@ func (t *Table) Refusal(r Request, limit int) string {
 // It reports, second, whether it was FAIR SHARE that refused rather than capacity — the two
 // are a different message to the caller, and Refusal is what turns that into one.
 //
-// GOV-34 WIDENED THE ESCAPE FROM "EMPTY" TO "THIS SESSION HOLDS NOTHING", because an empty
+// GOV-34 WIDENED THE ESCAPE FROM "EMPTY" TO "THIS SESSION HOLDS NOTHING" (since GOV-B78:
+// no BUILD; its own agent leases do not count, see heldBuildsLocked), because an empty
 // table is not the only way a request can be refused forever. A Heavy build weighs 3.75 and
 // this machine's calibrated ceiling is 4, so it does not fit beside ANY other lease, however
 // small — and the table is not empty, so the escape above never fired. The 2026-09-21
@@ -367,7 +368,7 @@ func (t *Table) Refusal(r Request, limit int) string {
 // WHAT BOUNDS IT is the pair of conditions, and neither is redundant. `t.weight < limit`
 // means the escape may not fire while an escape is already outstanding, so at most ONE lease
 // is over budget at a time and the table's total weight never exceeds limit plus one lease.
-// `heldLocked(session) == 0` means a session gets at most one such admission and its SECOND
+// `heldBuildsLocked(session) == 0` means a session gets at most one such admission and its SECOND
 // request faces the full rule, so a session cannot walk over the budget one lease at a time.
 // Together they deliver invariant 6 sequentially — every session eventually gets its first
 // slot, in the order §6.2's FIFO decides — rather than seating every session at once, which
@@ -385,11 +386,12 @@ func (t *Table) fitsLocked(session string, weight float64, limit int) (ok, bySha
 		return true, false
 	}
 	if t.weight+weight > float64(limit) {
-		if t.weight < float64(limit) && t.heldLocked(session) == 0 {
-			// The machine has room, this session holds none of it, and nothing is over
+		if t.weight < float64(limit) && t.heldBuildsLocked(session) == 0 {
+			// The machine has room, this session holds no build, and nothing is over
 			// budget yet: it is asking for its first slot and invariant 6 guarantees it
 			// one. Fair share is skipped for the same reason the empty-table branch skips
 			// it — a session that holds nothing cannot be over its share of anything.
+			// Its own subagents' agent leases do not count as holding (GOV-B78, below).
 			return true, false
 		}
 		return false, false
@@ -398,6 +400,28 @@ func (t *Table) fitsLocked(session string, weight float64, limit int) (ok, bySha
 		return false, true
 	}
 	return true, false
+}
+
+// heldBuildsLocked is how much budget one session holds in BUILD leases, in slots: what the
+// first-slot escape means by "holds nothing" (GOV-B78, design.md section 6.1b).
+//
+// It is not heldLocked because an agent loop's builds run inside its own subagents, and a
+// subagent's Bash call carries the parent's session_id (docs/hook-surface.md section 2). So the
+// session asking for a Heavy build always holds the ~0.08-slot Agent lease of the subagent that
+// is asking. Counted as holding, that shut the escape for every build an agent loop ever runs,
+// and under a cut to 1 a Heavy build has no other way in: on 2026-12-02 a loop was refused at
+// "0/1 build slots held, 2 agents" until the machine cooled. The bound is untouched: the escape
+// still needs t.weight < limit, so at most one lease is over budget at a time, and a session
+// that holds a build has had its first slot. Fair share and the refusal text still read
+// heldLocked, because an agent lease is real load there.
+func (t *Table) heldBuildsLocked(session string) float64 {
+	var w float64
+	for _, l := range t.byID {
+		if l.Session == session && l.Kind != Agent {
+			w += l.Weight
+		}
+	}
+	return w
 }
 
 // heldLocked is how much budget one session already holds, in slots.
@@ -1386,8 +1410,9 @@ func (t *Table) splitLocked() (buildSlots float64, agents int) {
 	return buildSlots, agents
 }
 
-// Held is how much budget one session holds, in slots: the same sum the admission rule's
-// first-slot escape reads (heldLocked).
+// Held is how much budget one session holds, in slots, agent leases included (heldLocked).
+// That is fair share's sum, not the first-slot escape's: since GOV-B78 the escape reads only
+// build leases (heldBuildsLocked).
 //
 // It exists for the refusal text (GOV-49). A refusal that cannot tell "every held slot is
 // this session's own" from "other sessions are holding them" printed the second sentence for

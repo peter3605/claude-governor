@@ -36,10 +36,11 @@ func TestAFreshAcquireDoesNotJumpTheQueue(t *testing.T) {
 	// The head waiter already holds something of its own. That is what makes it a head that
 	// CANNOT be satisfied since GOV-34: a session holding nothing is admitted over budget
 	// rather than queued (invariant 6, internal/lease.fitsLocked), so a waiter that held
-	// nothing would be granted here and this test would have no queue to reason about. An
-	// agent lease is the smallest thing that can hold the escape shut, which keeps the
-	// arithmetic below almost unchanged.
-	if _, ok := d.table.Acquire(lease.Request{Session: "big", Kind: lease.Agent, Weight: 0.08, ToolUseID: "big-0"}, 4); !ok {
+	// nothing would be granted here and this test would have no queue to reason about. A
+	// small BUILD lease holds the escape shut and keeps the arithmetic below almost unchanged.
+	// An agent lease no longer does: since GOV-B78 a session's own agent leases do not count
+	// as holding (design.md section 6.1b).
+	if _, ok := d.table.Acquire(lease.Request{Session: "big", Kind: lease.Build, Weight: 0.08, ToolUseID: "big-0"}, 4); !ok {
 		t.Fatal("the head waiter could not take the lease that makes it a contender")
 	}
 
