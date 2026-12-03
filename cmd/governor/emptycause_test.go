@@ -203,10 +203,10 @@ func TestNoCapacityDenyHasAnEmptyCause(t *testing.T) {
 	}
 	// queueBehindAHead leaves a waiter at the head of the queue that cannot be satisfied, on a
 	// machine with room for anything small: the shape TestAFreshAcquireDoesNotJumpTheQueue
-	// builds, for the same reason.
+	// builds, for the same reason: a small build, not an agent, since GOV-B78 (design.md 6.1b).
 	queueBehindAHead := func(d *daemon) {
 		d.table.Acquire(lease.Request{Session: "holder", Kind: lease.Build, Weight: 3.5, ToolUseID: "holder-1"}, 4)
-		d.table.Acquire(lease.Request{Session: "big", Kind: lease.Agent, Weight: 0.08}, 4)
+		d.table.Acquire(lease.Request{Session: "big", Kind: lease.Build, Weight: 0.08, ToolUseID: "big-0"}, 4)
 		big := &waiter{session: "big", req: lease.Request{Session: "big", Kind: lease.Build, Weight: 3.75, ToolUseID: "big-1"}, granted: make(chan lease.Lease, 1)}
 		d.waits.enqueue(big)
 		d.pump()

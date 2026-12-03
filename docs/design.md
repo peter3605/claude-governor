@@ -2274,11 +2274,12 @@ built and only the trigger is missing: refile it then, with the log lines as the
 capacity used to be checked before fair share with no knowledge of the guarantee above, so a
 session holding *nothing* could be refused while another session held something — which is the
 guarantee stated backwards. `lease.fitsLocked` now admits a request that does not fit when the
-asking session holds nothing **and** the machine still has free room, bounded by two conditions
+asking session holds no build **and** the machine still has free room, bounded by two conditions
 that each do real work: `t.weight < limit` means the escape cannot fire while an escape is
 already outstanding, so at most one lease is over budget at a time and total weight never
-exceeds `limit` plus one lease; `heldLocked(session) == 0` means a session gets one such
-admission and its second request faces the full rule. Together they deliver invariant 6
+exceeds `limit` plus one lease; `heldBuildsLocked(session) == 0` means a session gets one such
+admission and its second request faces the full rule. "Holds no build" rather than "holds
+nothing" is GOV-B78's correction (§6.1b): a session's own agent leases do not count. Together they deliver invariant 6
 *sequentially* — every session eventually gets its first slot, in the order §6.2's FIFO decides
 — rather than seating every session at once, which on a four-slot ceiling is a promise the
 machine cannot keep. A machine with nothing free is genuinely at capacity and still refuses:
@@ -2339,6 +2340,65 @@ not state a fact the daemon did not send needed a companion: a refusal must not 
 binding constraint was never the budget's size — it was that a single request could exceed the
 free room and had no path to progress. Raising it would have moved the same cliff to a
 different pair of numbers.
+
+#### 6.1b A subagent's build under a cut (GOV-B78)
+
+**Symptom.** On 2026-12-02, with the clock cut (§5.3, GOV-B61) holding the budget at 1, an agent
+loop's subagent asked `governor__request_build` about a Heavy simulator build, was told yes, and
+was then refused by the gate twice: `Not enough free build slots (0/1 build slots held, 2 agents,
+this one needs 4, ... budget cut from 4 by clock)`. The loop stops at a refusal, so it stopped.
+daemon.log has it at 18:19:20 to 18:20:06, session `440ddf15`, `slots=0.16/1`, denials 1 and 2,
+each after a 20 s park; the same shape recurred on 2026-12-03 at 05:12 (session `2831be00`, four
+denials at `0.16/1`).
+
+**Cause.** The first-slot escape required `heldLocked(session) == 0`, and `heldLocked` counted
+every lease the session held, agent leases included. A subagent's Bash call carries the parent's
+`session_id` (hook-surface.md §2, probe payload) and the gate keys its build to that session at
+depth 0 (GOV-B35), so a build run inside a subagent always arrives from a session holding at least
+that subagent's ~0.08-slot Agent lease. Of the "2 agents" at 18:19, one was the asking session's
+own (its SubagentStop came at 18:20:17, 1m08s after it started) and the other was another
+session's; the asking session's own 0.08 was enough. A Heavy build weighs 3.75 and never fits 1,
+so the escape was the only way in, and it could not open until the machine cooled fully and the
+budget climbed back. That is a deadlock, not a wait. An agent loop runs its builds inside
+subagents by construction, so every build it needed was refused exactly when it was busiest.
+
+**Why the advice and the gate disagreed.** Both call `fitsLocked`, read the limit from
+`budgetNow` (no cut or climb line falls between 18:14 and 18:34), and weigh the command with the
+same classifier. They differed in the **session**: `advise` sends none, because no session ID is
+measured in the MCP server's environment (hook-surface.md §20.1), and `heldLocked("")` is always
+0, so the escape fired for the advice and not for the gate. The fix below makes them agree for
+this shape (`TestAdviceAndGateAgreeOnASubagentsBuildUnderACut`). They can still disagree where the
+asking session holds a **build**: the advice cannot see that and says yes, and the gate refuses
+the second escape. Closing that needs the MCP server to learn its session, which is unmeasured
+(§20.7); it is filed as its own story rather than guessed at here.
+
+**What "holds nothing" means: the options, and what each costs.**
+
+- **Count only build leases (chosen).** `heldBuildsLocked` skips `Kind == Agent`. A session whose
+  only holdings are its subagents can take one over-budget build. Cost: an agent spawn can now
+  also take the escape when the table is within one agent's weight of the limit, overshooting by
+  at most ~0.08 — still one over-budget lease, still bounded by `t.weight < limit`. Fair share
+  and the refusal text keep reading `heldLocked`, because an agent lease is real load there.
+- **A tolerance on `heldLocked`** (say, under one slot). Cost: a new constant with no measurement
+  behind it, and a loop with a dozen subagents deadlocks again at 0.98.
+- **Exempt only the asking subagent's own lease**, matched by `agent_id`. Cost: the build path
+  would have to carry `agent_id` to the table and the advice has neither session nor agent, so
+  the two would disagree by construction; and a loop with one busy and one idle subagent is
+  still refused.
+- **Exempt builds from the cut, raise B_min or drop the clock signal.** Rejected. The cut is
+  right that a throttled fanless machine should run one big thing at a time; what was wrong is
+  that the one thing could never start.
+
+**The bound does not change.** At most one lease is over budget at a time (`t.weight < limit`),
+and a session holding a build has had its first slot and faces the full rule
+(`TestASessionHoldingABuildStillGetsNoSecondEscape`). A full budget still refuses a session of
+agents (`TestAFullBudgetStillShutsTheEscapeForASessionOfAgents`).
+
+**A refused request is not demand.** The §5.2 climb reads `DemandWaiting` from the wait queue,
+so a request counts only while it is parked, not once it has been refused; and the idle reset
+needs nothing held, which a live agent lease prevents. Before this fix that stretched the
+deadlock past the cooling time for a loop that had stopped asking. With the build admitted on
+its first ask it no longer matters for this shape, so it is recorded rather than changed.
 
 ### 6.2 Wait queue
 
