@@ -97,7 +97,7 @@ func TestStatuslineSaysWhenTheDaemonIsAnotherBuild(t *testing.T) {
 			}
 			endpoint, _, _ := statusDaemon(t, reply)
 			line := runStatuslineFor(t, endpoint, "", 0)
-			got := strings.Contains(line, "stale daemon: governor install")
+			got := strings.Contains(line, "stale daemon: governor upgrade")
 			if got != c.stale {
 				t.Errorf("line = %q, stale clause present = %v, want %v", line, got, c.stale)
 			}
@@ -114,8 +114,8 @@ func TestTheStaleClauseSurvivesANarrowTerminal(t *testing.T) {
 	v := statusView{OK: true, Budget: 4, Slots: 1, Thermal: "nominal", StaleDaemon: true}
 	cpu := 0.5
 	v.CPU = &cpu
-	line := render(v, len("1/4 slots - stale daemon: governor install")+3)
-	if line != "1/4 slots - stale daemon: governor install" {
+	line := render(v, len("1/4 slots - stale daemon: governor upgrade")+3)
+	if line != "1/4 slots - stale daemon: governor upgrade" {
 		t.Errorf("line = %q", line)
 	}
 }
@@ -153,8 +153,8 @@ func TestDoctorCatchesADaemonOfAnotherBuild(t *testing.T) {
 				t.Errorf("the finding does not name the daemon's version: %q", got.detail)
 			}
 			// Doctor's own path, never the bare name (GOV-46 clause 4): bare `governor` can
-			// be an older copy elsewhere on PATH.
-			if want := selfBinary(t) + " install"; got.fix != want {
+			// be an older copy elsewhere on PATH. The command is upgrade (GOV-B72 clause 4).
+			if want := selfBinary(t) + " upgrade"; got.fix != want {
 				t.Errorf("fix = %q, want %q", got.fix, want)
 			}
 		})
@@ -277,8 +277,11 @@ func TestTheFixNamesTheBinaryThatWouldActuallyUpgrade(t *testing.T) {
 	w.writeHooks(w.settings, old, goodHooks())
 
 	_, found, out := doctor(t)
-	want := selfBinary(t) + " install"
-	for _, name := range []string{"binary", "build"} {
+	// `build` names upgrade since GOV-B72 (clause 4). Run from a binary other than the hooked
+	// one with no brew record, upgrade installs that binary, so it is the same fix, still
+	// spelled with doctor's own path.
+	for name, sub := range map[string]string{"binary": "install", "build": "upgrade"} {
+		want := selfBinary(t) + " " + sub
 		got := found[name]
 		if got.state != "FAIL" {
 			t.Fatalf("%s: %s, want FAIL\n%s", name, got.state, out)

@@ -159,7 +159,7 @@ func resolvePaths() (paths, error) {
 // uninstall, as daemon.log always has been.
 var stateFiles = []string{"sock", "statusline.json", daemonPIDFile, daemonLogFile, daemonLogFile + daemonLogRotatedSuffix,
 	daemonStartFile, onboardMarker, surfaceFile, surfaceTempFile, config.File, hookHistoryFile, hookHistoryTempFile, rateLimitsFile,
-	wrappedCacheFile}
+	wrappedCacheFile, upgradeSourceFile}
 
 // stateGlobs are patterns rather than names, for the residue whose name is not known in
 // advance. They are matched inside the state directory only, and never recursively.
@@ -182,7 +182,7 @@ var stateFiles = []string{"sock", "statusline.json", daemonPIDFile, daemonLogFil
 // rule and cannot be abandoned mid-write, so nothing should ever match it; it is listed for
 // the reason above, and because every session writes that file, a fixed staging name was not
 // an option.
-var stateGlobs = []string{"statusline.json.*", rateLimitsFile + ".*", wrappedCacheFile + ".*"}
+var stateGlobs = []string{"statusline.json.*", rateLimitsFile + ".*", wrappedCacheFile + ".*", upgradeSourceFile + ".*"}
 
 // ---------------------------------------------------------------------------
 // the plugin's files
@@ -560,6 +560,8 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "governor install: %v\n", err)
 		return 1
 	}
+	// Which route this install came from, so the daemon can follow brew upgrade (GOV-B72).
+	in.recordUpgradeSource(self, *noStatusline)
 	// After the new tree is complete, so there is no moment with neither. Removing the old
 	// binary does not disturb a daemon running from it: the inode outlives the name, and the
 	// replace path below restarts the daemon from the new one.

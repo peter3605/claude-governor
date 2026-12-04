@@ -75,7 +75,7 @@ func TestTheDaemonLeavesWithItsBinary(t *testing.T) {
 	var log strings.Builder
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	go watchOwnBinary(ctx, 10*time.Millisecond, gone, &log, func() { close(left) })
+	go watchOwnBinary(ctx, 10*time.Millisecond, gone, &log, nil, func() { close(left) })
 	time.Sleep(30 * time.Millisecond)
 	if err := os.Remove(gone); err != nil {
 		t.Fatal(err)

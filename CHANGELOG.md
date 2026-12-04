@@ -46,6 +46,17 @@ config schema 1      the "schema" key in ~/.claude/governor/config.json
   defaults rather than rewriting a file it does not understand. So a schema bump is
   breaking only if you downgrade afterwards, and the entry says that too.
 
+## Upgrading
+
+Each entry's first paragraph says what an upgrade takes. **From the release that carries
+GOV-B72 on, the standard sentence is:** "Upgrading takes the usual step only: rerun the install
+one-liner, or `brew upgrade governor`." On the brew route the daemon notices the new binary
+and replaces itself within about 30 seconds once nothing is held or waiting. `governor
+upgrade` does it at once, on any route. That release's own entry also says that upgrading
+**onto** it from 0.1.13 or earlier still needs `$(brew --prefix)/opt/governor/bin/governor
+install` once, because the daemon being replaced predates the follower. Entries for earlier
+releases keep the two-step sentence, which is what those releases needed.
+
 Releases are fixed by a new patch version and never by moving a tag. [0.1.1](#011---2026-10-29)
 is the first example.
 
