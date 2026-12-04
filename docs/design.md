@@ -1046,8 +1046,53 @@ kernel. The window has elapsed before `calibrate` starts. It costs nothing and p
 nothing. Its one limitation is that a moment is not a day: a machine measured at 07:00 idle and
 the same machine at 15:00 with Xcode indexing are three run-queue units apart
 ([climb-condition.md](climb-condition.md) §4.3 measured **2.91 per core** on this host
-mid-work, against a settled 0.35). `calibrate` prints the reading and the time, records both in
-the provenance, and says to re-run it mid-session.
+mid-work, against a settled 0.35). `calibrate` prints the reading and the time and records both
+in the provenance. It used to say to re-run it mid-session; the daemon now does that itself.
+
+**The baseline is then learned from real use (GOV-B73).** On the reference host, the
+calibrations actually run between 2026-11-03 and 2026-12-01 read ambients from 0.31 to 2.29 per
+core, cuts of 4.61 to 6.59, depending on the minute each ran in. The daemon already reads the
+run queue every second, so it keeps the readings that are not its own load and learns the
+baseline from them. [learned-baseline.md](learned-baseline.md) replays 86 days of real use
+through the learner: a learned cut would have stayed between 4.60 and 4.79. The rule, with
+each constant's measurement in `internal/calibrate/learn.go`:
+
+- **What it learns from.** Eligible samples only (`calibrate.Eligible`). A tick on which a
+  build lease is held or a request is waiting does not count, nor does any tick in the 180 s
+  (three load-average time constants) after one. A reading the wake filter (§5.6d) is still
+  correcting does not count either. The learner never moves while builds are held or waiting:
+  it must not learn the load it is meant to cut.
+- **What it reports.** The median of the last **72 hours of use**, counted in samples rather
+  than wall clock, because a laptop takes no samples while it sleeps. 72 h is the shortest
+  window whose hour-to-hour 95th percentile stays within a third of the tolerance below.
+- **When it arms.** After **24 hours of eligible use**. From a cold start, every one of 224
+  replayed starts was then within **±0.25 per core** of what a calibration under real work
+  reads (the following week's median), the worst 0.23 off. A one-shot calibrate lands there
+  83% of the time. ±0.25 is under a third of the cut's own margin: the headroom sits at the
+  midpoint of an interval 1.76 wide, so a baseline must be 0.88 off before behaviour changes.
+- **Bounds.** At most **1.0 per core**, one runnable thread per core, which is saturation by
+  definition. Above that the machine is oversubscribed before any build starts, which is load
+  to cut and not a baseline. This keeps a week of heavy ungoverned work from drifting the cut
+  up until nothing is cut: the cut is never learned above 5.30. At least zero, so the cut is
+  never below 4.30, and the shipped-constant floor above still stands.
+- **Where it is written.** Into `config.json`, like a calibration: `run_queue_max`, with
+  `run_queue_source: "learned"`, `learned_at` and a `learned_from` note naming the hours of use
+  and the median. The daemon writes it on the hour, only when it has moved by **0.05** or more
+  (7 writes in the 86 days replayed, against 110 at the cut's own rounding). It merges the
+  file the way calibrate does, and never writes over a file that changed since it read it.
+  The next tick reloads it like any other change, so the daemon's log names the level in
+  force. The window itself persists in `~/.claude/governor/baseline.json` across restarts.
+- **A calibration still wins.** `governor calibrate` writes a measured cut and marks it
+  `calibrate`. The learner replaces it only once it holds **24 hours of use taken after that
+  calibration**, so a deliberate calibration is never overruled on evidence older than itself.
+  `install` calibrates on every run, an upgrade included, and so keeps a cut that is already
+  learned rather than throwing days of use away for one minute's reading. `GOVERNOR_RUNQUEUE_MAX`
+  still beats both. `doctor`'s `calibration` check says which kind of cut is in force, and
+  for a calibrated one, how many hours of use the learner has collected since.
+
+Re-running `calibrate` while working is therefore no longer needed for the cut. It is still
+the way to measure b_max again after the hardware changes, and to put a reading taken now in
+force immediately.
 
 **The probe measures something else entirely: effective cores, for `B_max`.** Throughput is
 instantaneous and therefore *is* measurable in seconds, which is what separates it from the
@@ -1088,9 +1133,9 @@ independently: each output is kept or replaced on its own measurement.
 
 **Ambient load does not predict the probe's answer, so `calibrate` gives no advice about it.**
 Across both batches, loadavg1 ran from 2.1 to 30.7 where the probe ran, and the answer's
-correlation with ambient run queue was −0.05 and −0.02. The advice `calibrate` prints — re-run it mid-session — is about the
-run-queue cut, whose baseline *is* the ambient load, and the output says it is about the cut
-only. The probe is announced before it runs, is about 3.8 s of load per attempt, and declines
+correlation with ambient run queue was −0.05 and −0.02. The advice `calibrate` used to print —
+re-run it mid-session — was about the run-queue cut, whose baseline *is* the ambient load. Since
+GOV-B73 the daemon learns that baseline itself, and the output says so. The probe is announced before it runs, is about 3.8 s of load per attempt, and declines
 outright on a machine already loaded past 4.0 per core, where it would be measuring the other
 workload.
 
@@ -2891,7 +2936,8 @@ state  → ~/.claude/governor/      sock, daemon.pid, daemon.log, daemon.log.1, 
                                   onboarded, surface.json, surface.json.tmp,
                                   hooks-history.json, hooks-history.json.tmp,
                                   upgrade-source.json, upgrade-source.json.*,
-                                  config.json, samples.jsonl, samples.jsonl.1,
+                                  config.json, baseline.json, baseline.json.tmp,
+                                  samples.jsonl, samples.jsonl.1,
                                   samples.pre-bound-<ts>.jsonl, sampler.lock, sampler.log
 config → the state directory's config.json, always (GOV-44; §13.3a)
 ```
@@ -3975,7 +4021,9 @@ Uninstall is only verifiable if this list is exhaustive, so it is normative.
 | `~/.claude/governor/surface.json.tmp` | daemon, staging the file above before the rename | uninstall |
 | `~/.claude/governor/hooks-history.json` | install, when it writes the gate's hooks file or first finds one it has no history for (GOV-B52, §13.2 `sessions`) | uninstall |
 | `~/.claude/governor/hooks-history.json.tmp` | install, staging the file above before the rename (a fixed name, for `surface.json.tmp`'s reason) | uninstall |
-| `~/.claude/governor/config.json` | `calibrate` (and `install`, which runs it), always — whatever `${CLAUDE_PLUGIN_DATA}` says (GOV-44, §13.3a) | uninstall |
+| `~/.claude/governor/config.json` | `calibrate` (and `install`, which runs it), always — whatever `${CLAUDE_PLUGIN_DATA}` says (GOV-44, §13.3a); the daemon, when it writes a learned run-queue cut (GOV-B73, §5.2a) | uninstall |
+| `~/.claude/governor/baseline.json` | daemon, on the hour: the run-queue learner's window, hourly histograms of eligible samples (GOV-B73, §5.2a) | uninstall |
+| `~/.claude/governor/baseline.json.tmp` | daemon, staging the file above before the rename (a fixed name, for `surface.json.tmp`'s reason) | uninstall |
 | `~/.claude/governor/samples.jsonl` | the gate, one `build` record per gated command (§8); `trace agent` and `trace sample` too while Phase 0 is installed | uninstall `--purge` only — plain uninstall keeps it and names it with its size, see below |
 | `~/.claude/governor/samples.jsonl.1` | rotation of the file above at 16 MiB (GOV-B26) | uninstall `--purge` only |
 | `~/.claude/governor/samples.pre-bound-<ts>.jsonl` | rotation, setting aside a log written before the bound existed (GOV-B26) | uninstall `--purge` only |
@@ -4356,7 +4404,10 @@ The keys, and who owns each:
 |---|---|---|---|
 | `schema` | every write | `Load`, `doctor` | refused — nothing can tell which version wrote it |
 | `endpoint` | the user, by hand | — | the default endpoint |
-| `run_queue_max` | `calibrate` | the daemon, into `budget.Controller` | the compiled-in `RunQueueMax` |
+| `run_queue_max` | `calibrate`; the daemon, when it learns one (§5.2a) | the daemon, into `budget.Controller` | the compiled-in `RunQueueMax` |
+| `run_queue_source` | `calibrate` (`"calibrate"`), the daemon (`"learned"`) | the daemon, to protect a calibration for a day of use; `install`, to keep a learned cut; `doctor` | `"calibrate"` wherever `calibrated_at` is set |
+| `learned_at` | the daemon, with a learned cut | `doctor` | no learned cut has been written |
+| `learned_from` | the daemon, with a learned cut | a person reading the file | as above |
 | `b_max` | `calibrate` | the daemon, as a **cap** on `floor(capacity / 1.2)` | the per-tick derivation alone |
 | `calibrated_at` | `calibrate` | `doctor` | this host has never been measured |
 | `calibrated_from` | `calibrate` | `doctor`, `calibrate` (the basis below, on a config that predates its key), and a person reading the file | as above |

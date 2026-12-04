@@ -36,14 +36,22 @@ const calibrateBudget = 30 * time.Second
 // does NOT write a setpoint or an EWMA window — both would be numbers no code reads, and the
 // reasoning for each is recorded in internal/calibrate's package comment.
 func runCalibrate(args []string, stdout, stderr io.Writer) int {
-	return calibrateCommand(args, stdout, stderr, true)
+	return calibrateCommand(args, stdout, stderr, true, false)
 }
 
-// calibrateCommand is runCalibrate with one switch: whether to check the running daemon
-// afterwards. install turns it off because install replaces a drifted daemon itself
-// (refreshDaemonConfig), and telling someone mid-install to run the command they are
-// already running is noise.
-func calibrateCommand(args []string, stdout, stderr io.Writer, checkDaemon bool) int {
+// calibrateCommand is runCalibrate with two switches, both of which install turns the other
+// way.
+//
+// checkDaemon is whether to check the running daemon afterwards. install turns it off because
+// install replaces a drifted daemon itself (refreshDaemonConfig), and telling someone
+// mid-install to run the command they are already running is noise.
+//
+// keepLearned keeps a run-queue cut the daemon learned (GOV-B73) rather than replacing it with
+// this run's one-minute reading. install turns it on: it calibrates on every run, an upgrade
+// included, and a reinstall that threw away days of use for the minute it happened to run in
+// would put back exactly the problem the learner exists to remove. A person who runs
+// `governor calibrate` is asking for a measurement now, and gets one (Done-when clause 4).
+func calibrateCommand(args []string, stdout, stderr io.Writer, checkDaemon, keepLearned bool) int {
 	fs := flag.NewFlagSet("governor calibrate", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dryRun := fs.Bool("dry-run", false, "measure and print, but write nothing")
@@ -111,7 +119,21 @@ func calibrateCommand(args []string, stdout, stderr io.Writer, checkDaemon bool)
 	// a merge into the user's config, not a replacement of it: `calibrate` owns three fields
 	// and has no business resetting a hand-edited endpoint or a wait timeout.
 	after := before
-	after.RunQueueMax = o.RunQueueMax
+	switch {
+	case keepLearned && before.CutLearned() && before.RunQueueMax > 0:
+		// Kept: the learned cut and its record stand, and the report says so.
+		fmt.Fprintf(stdout, "\nrun-queue cut %.2f per core kept: learned by the daemon %s from real use. "+
+			"`%s` replaces it with a reading taken now.\n",
+			before.RunQueueMax, before.LearnedAt, governorCommand("calibrate"))
+	case !o.RunQueueMaxKept && o.RunQueueMax > 0:
+		after.RunQueueMax = o.RunQueueMax
+		after.RunQueueSource = config.SourceCalibrate
+		after.LearnedAt, after.LearnedFrom = "", ""
+	default:
+		// Not measured this run: whatever was in force, learned or calibrated, stands with
+		// its own record.
+		after.RunQueueMax = o.RunQueueMax
+	}
 	after.BMax = o.BMax
 	after.CalibratedAt = m.At.UTC().Format(time.RFC3339)
 	after.CalibratedFrom = calibrate.Provenance(m, o)

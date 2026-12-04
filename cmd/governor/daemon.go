@@ -678,6 +678,12 @@ type daemon struct {
 	// wake corrects the run queue across a sleep (GOV-B48, design.md section 5.6d). Only the
 	// sampling goroutine touches it, under signalsMu like the loop it feeds.
 	wake budget.WakeFilter
+
+	// learn learns this host's ambient run queue from the samples above and writes the cut it
+	// implies into config.json (GOV-B73, learn.go). Only the sampling goroutine touches it.
+	// Nil unless observeThisMachine wired it, for the sampler's reason: a test daemon must
+	// not write a learned cut into the real config.
+	learn *learner
 }
 
 // machineTTL is how long the daemon reuses its reading of this host's live sessions.
@@ -1054,6 +1060,9 @@ func (d *daemon) observeThisMachine() {
 	loaded.RunQueueOverride = runQueueMaxOverride(io.Discard)
 	d.loaded = &loaded
 	d.configStamp = stampOf(loaded.Path)
+	if state, err := transport.StateDir(); err == nil && loaded.Path != "" {
+		d.learn = newLearner(state, loaded.Path, d.diag, time.Now())
+	}
 	// MAX IS SET HERE, NOT LEFT FOR THE FIRST TICK (GOV-41). Controller.start() begins at the
 	// ceiling precisely because the daemon is started lazily by a gate, but with Max unset
 	// the ceiling it begins at is zero, which reads as Floor: every daemon answered budget 1
@@ -1278,6 +1287,9 @@ func (d *daemon) sample(ctx context.Context) {
 			// The lease table likewise, and for the same lock-order reason. Held leases and
 			// waiters together are what tell an idle governor from an unused budget (GOV-46).
 			inUse := d.table.InUse() > 0
+			// And whether any of it is a build, for the learner: a held build is load the
+			// cut exists for, and must not be learned as the baseline (GOV-B73).
+			buildSlots, _ := d.table.Split()
 			s, err := d.sampler.Sample(ctx)
 			if err != nil {
 				// A failed reading is not a reason to stop sampling, and not a reason to
@@ -1289,7 +1301,10 @@ func (d *daemon) sample(ctx context.Context) {
 			now := time.Now()
 			away := budget.Away(now.Round(0).Sub(prev.Round(0)), now.Sub(prev))
 			prev = now
-			d.step(s, demand, inUse, away)
+			rq, steady := d.step(s, demand, inUse, away)
+			if d.learn != nil {
+				d.learn.tick(now, rq, steady, buildSlots > 0 || demand)
+			}
 		}
 	}
 }
@@ -1299,11 +1314,15 @@ func (d *daemon) sample(ctx context.Context) {
 // cause with scripted readings instead of waiting a real second per tick (GOV-B29).
 //
 // away is how long the machine slept before this tick, zero when it did not (budget.Away).
-func (d *daemon) step(s signals.Sample, demand, inUse bool, away time.Duration) {
+//
+// It returns the run queue the loop acted on and whether that reading is steady — taken on no
+// sleep and not being corrected for one — which is what the learner may learn from.
+func (d *daemon) step(s signals.Sample, demand, inUse bool, away time.Duration) (rq float64, steady bool) {
 	var moved, slept string
 	d.signalsMu.Lock()
 	d.wake.Frozen = signals.LoadavgFrozenAcrossSleep
 	rq, fresh := d.wake.Observe(s.RunQueue, away)
+	steady = fresh && away == 0 && !d.wake.Waking()
 	if away > 0 {
 		slept = sleptLine(away, d.wake.Before(), d.wake.Waking())
 		d.lastWake.Store(time.Now().UnixNano())
@@ -1370,6 +1389,7 @@ func (d *daemon) step(s signals.Sample, demand, inUse bool, away time.Duration) 
 			d.event("%s", l)
 		}
 	}
+	return rq, steady
 }
 
 // reap collects expired and orphaned leases until ctx is cancelled.
@@ -2369,9 +2389,16 @@ func readCalibration(diag io.Writer) (config.Config, loadedConfig, error) {
 	}
 	loaded.Found = true
 	loaded.BMax, loaded.RunQueueMax, loaded.CalibratedAt = c.BMax, c.RunQueueMax, c.CalibratedAt
-	if c.CalibratedAt == "" {
+	switch {
+	case c.CutLearned() && c.CalibratedAt == "":
+		fmt.Fprintf(diag, "governor daemon: config %s: found, never calibrated, run-queue cut %g learned %s\n",
+			path, c.RunQueueMax, c.LearnedAt)
+	case c.CutLearned():
+		fmt.Fprintf(diag, "governor daemon: config %s: found, calibrated %s (b_max %d), run-queue cut %g learned %s\n",
+			path, c.CalibratedAt, c.BMax, c.RunQueueMax, c.LearnedAt)
+	case c.CalibratedAt == "":
 		fmt.Fprintf(diag, "governor daemon: config %s: found, never calibrated, using built-in defaults\n", path)
-	} else {
+	default:
 		fmt.Fprintf(diag, "governor daemon: config %s: found, calibrated %s (b_max %d, run-queue cut %g)\n",
 			path, c.CalibratedAt, c.BMax, c.RunQueueMax)
 	}
@@ -2396,6 +2423,11 @@ func readCalibration(diag io.Writer) (config.Config, loadedConfig, error) {
 func resolveRunQueueMax(c config.Config, diag io.Writer) float64 {
 	if v := runQueueMaxOverride(diag); v > 0 {
 		return v
+	}
+	if c.RunQueueMax > 0 && c.CutLearned() {
+		fmt.Fprintf(diag, "governor daemon: run-queue threshold %g, learned on this host (%s)\n",
+			c.RunQueueMax, c.LearnedAt)
+		return c.RunQueueMax
 	}
 	if c.RunQueueMax > 0 {
 		fmt.Fprintf(diag, "governor daemon: run-queue threshold %g, calibrated for this host (%s)\n",

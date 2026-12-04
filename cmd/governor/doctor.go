@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/peter3605/claude-governor/internal/budget"
+	"github.com/peter3605/claude-governor/internal/calibrate"
 	"github.com/peter3605/claude-governor/internal/config"
 	"github.com/peter3605/claude-governor/internal/lease"
 	"github.com/peter3605/claude-governor/internal/transport"
@@ -2328,6 +2329,13 @@ func (d *diagnosis) checkCalibration() {
 		d.add("calibration", skip, "the config could not be read; see the config check above", "")
 		return
 	}
+	if c.CalibratedAt == "" && c.CutLearned() {
+		d.add("calibration", warn,
+			fmt.Sprintf("run-queue cut %.2f per core learned %s from real use, but b_max was never measured, "+
+				"so the ceiling comes from the core count", c.RunQueueMax, c.LearnedAt),
+			governorCommand("calibrate"))
+		return
+	}
 	if c.CalibratedAt == "" {
 		d.add("calibration", warn,
 			"this host has never been measured, so the budget runs on constants measured on another machine",
@@ -2335,8 +2343,14 @@ func (d *diagnosis) checkCalibration() {
 		return
 	}
 
-	detail := fmt.Sprintf("measured %s: run-queue cut %.2f per core, b_max %d slots",
-		c.CalibratedAt, c.RunQueueMax, c.BMax)
+	// WHICH KIND OF CUT IS IN FORCE (GOV-B73, Done-when clause 4): learned by the daemon from
+	// real use, or calibrated at one moment and waiting for the learner to earn its place.
+	detail := fmt.Sprintf("measured %s: run-queue cut %.2f per core, b_max %d slots%s",
+		c.CalibratedAt, c.RunQueueMax, c.BMax, calibratedCutNote(c))
+	if c.CutLearned() {
+		detail = fmt.Sprintf("run-queue cut %.2f per core, learned %s from real use; b_max %d slots, measured %s",
+			c.RunQueueMax, c.LearnedAt, c.BMax, c.CalibratedAt)
+	}
 
 	if cores, ok := coresInProvenance(c.CalibratedFrom); ok {
 		if now := runtime.NumCPU(); now != cores {
@@ -2358,6 +2372,28 @@ func (d *diagnosis) checkCalibration() {
 		return
 	}
 	d.add("calibration", pass, detail, "")
+}
+
+// calibratedCutNote says, for a cut a calibration wrote, how far the daemon's learner has to go
+// before it may replace it: a day of use taken after that calibration (calibrate.Learn). It
+// reads the learner's window from the state directory and says nothing when it cannot.
+func calibratedCutNote(c config.Config) string {
+	at, err := time.Parse(time.RFC3339, c.CalibratedAt)
+	if err != nil {
+		return ""
+	}
+	state, err := transport.StateDir()
+	if err != nil {
+		return ""
+	}
+	raw, err := os.ReadFile(filepath.Join(state, baselineFile))
+	var b calibrate.Baseline
+	if err != nil || json.Unmarshal(raw, &b) != nil || b.Schema != calibrate.BaselineSchema {
+		return " (calibrated at one moment; the daemon replaces it with one learned from a day of use)"
+	}
+	l, _ := b.Learn(at)
+	return fmt.Sprintf(" (calibrated at one moment; the daemon learns its own after a day of use: %.1f h of %d so far)",
+		float64(l.SinceSamples)/3600, calibrate.LearnMinSamples/3600)
 }
 
 // checkClockThresholds reports the P-cluster clock cut and clear levels config.json calls for

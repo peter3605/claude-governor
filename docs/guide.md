@@ -297,15 +297,23 @@ and which numbers were kept rather than re-measured.
 `governor install` runs it once at the end. `governor install --no-probe` runs it without the
 load probe, for a scripted or CI install where four seconds of full load is unwelcome: the cut
 level is still measured, and b_max keeps whatever an earlier calibration measured, or comes
-from the core count if there was none. **Re-run it while you are doing real work**, when:
+from the core count if there was none.
 
-- **You calibrated on an idle machine.** The cut level is placed above what the machine was
-  doing in the minute before calibrate ran. Measured idle, the governor will throttle you as
-  soon as you are not. This is about the cut level only: the probe's answer does not depend on
-  how busy the machine is ([§5.2a](design.md#52a-calibration-where-those-constants-come-from-on-a-machine-that-is-not-this-one)), so there is
-  no need to quiet the machine for it, and re-running cannot make b_max worse.
-- **Your normal workload changes**, for example a new project with heavier builds, or a
-  language server that is always running.
+**You do not need to re-run it while you work.** The cut level calibrate writes is placed above
+what the machine was doing in the minute before it ran, which is only a starting point: measured
+on an idle machine, it would throttle you once you are not. So the daemon keeps learning that
+baseline from your real use. It ignores the time builds are running or waiting, since that is
+the load the cut exists for, and after a day of use it writes the cut that matches how this
+machine actually runs, then keeps following it
+([§5.2a](design.md#52a-calibration-where-those-constants-come-from-on-a-machine-that-is-not-this-one)).
+Running `governor calibrate` yourself still works and wins: your reading stays in force until
+the daemon has a day of use taken after it. `governor install` re-measures b_max but keeps a
+cut that has already been learned. `governor doctor`'s `calibration` check says which kind of
+cut is in force, and for a calibrated one, how many hours of use the daemon has collected
+since.
+
+Re-run it when:
+
 - **The hardware changes.** `governor doctor`'s `calibration` check warns when the config was
   measured on a machine with a different core count, and when the machine has never been
   measured at all.
@@ -377,8 +385,10 @@ or command that settles them.
    minute with nothing running ([§5.2](design.md#52-aimd)). It also warns when someone pinned the budget and names the
    `resume` that lifts it.
 3. **`calibration` check.** "Never been measured", or "calibrated on a different machine",
-   means the limits are somebody else's. Run `governor calibrate` while working, then restart
-   the daemon so it uses the new numbers ([see calibrating](#calibrating-governor-calibrate)).
+   means the limits are somebody else's. Run `governor calibrate`; the daemon picks up the new
+   numbers on its own ([see calibrating](#calibrating-governor-calibrate)). A cut level that
+   was calibrated on an idle machine corrects itself after a day of use, when the daemon
+   replaces it with the one it has learned.
 4. If the budget is fine and the machine really is busy, it is doing its job. Use
    `governor limit N for D` if you want more concurrency anyway.
 

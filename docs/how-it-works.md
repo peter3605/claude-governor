@@ -155,9 +155,11 @@ A few properties worth knowing ([§5.2](design.md#52-aimd)):
 **Calibration** makes the two constants that differ between machines local. `governor
 calibrate` places the cut threshold above what **this** machine's run queue already is, and
 measures how many cores this hardware really delivers in parallel, which can only lower the
-ceiling. Nothing tuned on the development laptop is anyone else's default
+ceiling. That run-queue reading is one moment, so the daemon then learns the baseline from a
+day of real use, leaving out the time builds were running, and keeps it current. Nothing tuned
+on the development laptop is anyone else's default
 ([§5.2a](design.md#52a-calibration-where-those-constants-come-from-on-a-machine-that-is-not-this-one),
-[calibration.md](calibration.md)).
+[calibration.md](calibration.md), [learned-baseline.md](learned-baseline.md)).
 
 ---
 

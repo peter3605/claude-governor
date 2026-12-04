@@ -167,12 +167,17 @@ func Report(m Measurement, o Outcome, prev Prior) string {
 	// 2.1 to 30.7 — docs/calibration.md §8). Telling someone to calibrate "while busy" for the sake of b_max
 	// would be advice the evidence does not support, and the second paragraph says the thing
 	// that makes the re-run safe: an untrusted probe cannot make b_max worse.
+	//
+	// SINCE GOV-B73 THERE IS NO RE-RUN TO ADVISE. The paragraph used to end "Re-run `governor
+	// calibrate` mid-session to correct it", a manual step most people never took. The daemon
+	// now learns the baseline from its own samples and replaces this reading once it has a day
+	// of use after it, so what is left to say is that a moment is only a starting point.
 	b.WriteString("\nThe run-queue cut is placed above what this machine was doing in the minute\n")
-	b.WriteString("before now. That is the right baseline only if now is representative — a\n")
-	b.WriteString("machine calibrated while idle will throttle once you are actually working.\n")
-	b.WriteString("Re-run `governor calibrate` mid-session to correct it.\n")
-	b.WriteString("\nThat advice is about the cut only. b_max does not depend on how busy the\n")
-	b.WriteString("machine is, and a probe that does not trust its own answer keeps the stored one.\n")
+	b.WriteString("before now. That is only a starting point: the daemon learns the baseline from\n")
+	b.WriteString("your real use and replaces this reading after a day of it, so there is no need\n")
+	b.WriteString("to re-run calibrate while you work.\n")
+	b.WriteString("\nb_max does not depend on how busy the machine is, and a probe that does not\n")
+	b.WriteString("trust its own answer keeps the stored one.\n")
 	return b.String()
 }
 

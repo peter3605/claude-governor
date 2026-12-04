@@ -134,9 +134,11 @@ efficiency cores measures about six. The limits it writes are derived from those
 recorded with a note saying when they were taken and from what.
 
 None of the shipped constants were measured on your machine, and that is the whole point of
-this step. It is also why the advice is to **re-run `governor calibrate` while you are actually
-working** — the baseline it places your threshold above is whatever the machine was doing in
-the preceding minute, and a machine measured while idle will throttle you once it is not.
+this step. That first reading is only a starting point. The baseline your threshold sits above
+is whatever the machine was doing in the minute before install, so the daemon keeps learning it
+from your real use. After a day of use it replaces the reading with what your machine actually
+does while you work. There is nothing to re-run
+([how it is learned](docs/design.md#52a-calibration-where-those-constants-come-from-on-a-machine-that-is-not-this-one)).
 
 **It then checks its own work.** `governor install` finishes by running `governor doctor` and
 printing the report, and exits non-zero if any check fails. An install can write every file
@@ -151,7 +153,7 @@ goes to you rather than into the model's context.
 ```sh
 governor doctor       # is it working, and if not, what exactly do I type
 governor status       # budget, holders, CPU, thermal
-governor calibrate    # re-measure this machine; run it while you are working
+governor calibrate    # re-measure this machine now (the daemon also learns the cut from use)
 governor uninstall    # remove all of it
 ```
 

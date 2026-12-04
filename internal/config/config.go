@@ -68,6 +68,17 @@ type Config struct {
 	// pair (budget.ValidClockThresholds) and falls back to BOTH built-in levels if it fails.
 	ClockCutFrac   *float64
 	ClockClearFrac *float64
+	// RunQueueSource says who wrote RunQueueMax: SourceCalibrate (`governor calibrate`, by
+	// hand or from install) or SourceLearned (the daemon, from this host's own run queue over
+	// real use: GOV-B73, design.md section 5.2a). Empty is a config from before the key
+	// existed, and means SourceCalibrate wherever CalibratedAt is set.
+	RunQueueSource string
+	// LearnedAt and LearnedFrom are the learned cut's provenance, the way CalibratedAt and
+	// CalibratedFrom are a calibration's: when the daemon last wrote RunQueueMax, RFC3339, and
+	// the one-line note of what it learned it from. Empty unless RunQueueSource is
+	// SourceLearned; a calibration that replaces the cut clears them.
+	LearnedAt   string
+	LearnedFrom string
 	// Unknown holds keys this binary does not recognise, so a round trip through an older
 	// version preserves a newer version's settings.
 	//
@@ -77,6 +88,16 @@ type Config struct {
 	// worse than dropping it because it looks like it worked.
 	Unknown map[string]any
 }
+
+// The values RunQueueSource takes.
+const (
+	SourceCalibrate = "calibrate"
+	SourceLearned   = "learned"
+)
+
+// CutLearned reports whether the run-queue cut in force was learned by the daemon rather
+// than measured by a calibration.
+func (c Config) CutLearned() bool { return c.RunQueueSource == SourceLearned }
 
 // Store loads and saves the config.
 //

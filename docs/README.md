@@ -25,5 +25,6 @@ New here? Start with [guide.md](guide.md), then [how-it-works.md](how-it-works.m
 - [run-queue-sweep.md](run-queue-sweep.md) — measurement record: sweeping the run-queue cut threshold (GOV-31)
 - [climb-condition.md](climb-condition.md) — measurement record: why the budget could not climb, and the move from utilisation to run queue (GOV-32)
 - [calibration.md](calibration.md) — measurement record: the re-sweep behind `governor calibrate`'s headroom (GOV-25)
+- [learned-baseline.md](learned-baseline.md) — measurement record: replaying three months of real use to decide whether the daemon can learn the run-queue baseline itself (GOV-B73)
 - [advice.md](advice.md) — measurement record: whether the standing advice to ask before building measurably helps (GOV-17)
 - [data/](data/) — measurement record: raw traces and logs the run-queue, climb-condition and calibration records were drawn from

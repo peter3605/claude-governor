@@ -159,7 +159,7 @@ func resolvePaths() (paths, error) {
 // uninstall, as daemon.log always has been.
 var stateFiles = []string{"sock", "statusline.json", daemonPIDFile, daemonLogFile, daemonLogFile + daemonLogRotatedSuffix,
 	daemonStartFile, onboardMarker, surfaceFile, surfaceTempFile, config.File, hookHistoryFile, hookHistoryTempFile, rateLimitsFile,
-	wrappedCacheFile, upgradeSourceFile}
+	wrappedCacheFile, upgradeSourceFile, baselineFile, baselineTempFile}
 
 // stateGlobs are patterns rather than names, for the residue whose name is not known in
 // advance. They are matched inside the state directory only, and never recursively.
@@ -649,7 +649,7 @@ func calibrateDuringInstall(noProbe bool, stdout, stderr io.Writer) {
 	if noProbe {
 		args = []string{"--no-probe"}
 	}
-	calibrateCommand(args, stdout, stderr, false)
+	calibrateCommand(args, stdout, stderr, false, true)
 }
 
 // verifyInstall ends the install by running doctor and printing its findings (GOV-22).
