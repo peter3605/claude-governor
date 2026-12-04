@@ -112,7 +112,7 @@ The old `raw.githubusercontent.com/.../main/install.sh` address still works.
   release without the file, or a machine with neither `sha256sum` nor `shasum`. The script is
   now an asset of each release, pinned to that release, so the script, the binary and the
   checksums always come from the same one. The README also gives a download, read, then run
-  form. ([#PR](https://github.com/peter3605/claude-governor/pull/PR))
+  form. ([#142](https://github.com/peter3605/claude-governor/pull/142))
 
 ### Fixed
 
