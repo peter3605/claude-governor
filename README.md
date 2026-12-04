@@ -98,14 +98,22 @@ your `PATH`. Either of these ends in `~/.claude/skills/build-governor/` and one 
 
 ```sh
 # the one-liner
-curl -fsSL https://raw.githubusercontent.com/peter3605/claude-governor/main/install.sh | sh
+curl -fsSL https://github.com/peter3605/claude-governor/releases/latest/download/install.sh | sh
+
+# or the same script in two steps: download it, read it, then run it
+curl -fsSLO https://github.com/peter3605/claude-governor/releases/latest/download/install.sh
+less install.sh
+sh install.sh
 
 # or Homebrew, then install the plugin
 brew install peter3605/claude-governor/governor
 governor install
 ```
 
-`install.sh` fetches the binary for this OS and architecture and hands off to `governor
+`install.sh` is an asset of the latest release, so it changes only when a release does, and it
+downloads that release's binary and nothing newer. It fetches the binary for this OS and
+architecture, refuses to run it unless its sha256 is the one the release's `checksums.txt` lists,
+and hands off to `governor
 install`, which writes the plugin, merges a `statusLine` key into `~/.claude/settings.json`
 after backing it up, and starts the daemon. A status line you already have is kept: it runs
 first and the governor's line goes under it (`--no-statusline` leaves the key alone; see

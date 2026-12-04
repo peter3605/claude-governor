@@ -792,9 +792,19 @@ claude plugin install build-governor@claude-governor">Copy</button>
         <div class="route">
           <h4><span data-nofig>02</span> — The one-liner</h4>
           <div class="cmd" style="margin-top:0">
-            <code data-cmd><span class="pr">$ </span>curl -fsSL https://raw.githubusercontent.com/peter3605/claude-governor/main/install.sh | sh</code>
-            <button type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/peter3605/claude-governor/main/install.sh | sh">Copy</button>
+            <code data-cmd><span class="pr">$ </span>curl -fsSL https://github.com/peter3605/claude-governor/releases/latest/download/install.sh | sh</code>
+            <button type="button" data-copy="curl -fsSL https://github.com/peter3605/claude-governor/releases/latest/download/install.sh | sh">Copy</button>
           </div>
+          <p class="cmd-note">Or download it, read it, then run it:</p>
+          <div class="cmd">
+            <code data-cmd><span class="pr">$ </span>curl -fsSLO https://github.com/peter3605/claude-governor/releases/latest/download/install.sh
+<span class="pr">$ </span>less install.sh
+<span class="pr">$ </span>sh install.sh</code>
+            <button type="button" data-copy="curl -fsSLO https://github.com/peter3605/claude-governor/releases/latest/download/install.sh
+less install.sh
+sh install.sh">Copy</button>
+          </div>
+          <p class="cmd-note">The script comes from the latest release and checks the binary against that release&rsquo;s <code>checksums.txt</code> before running it.</p>
         </div>
         <div class="route">
           <h4><span data-nofig>03</span> — Homebrew</h4>

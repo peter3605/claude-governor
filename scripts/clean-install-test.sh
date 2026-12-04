@@ -48,6 +48,18 @@ for arch in amd64 arm64; do
 	( cd "$ROOT" && GOOS=linux GOARCH="$arch" CGO_ENABLED=0 \
 		go build -o "$WORK/releases/latest/download/governor-linux-$arch" ./cmd/governor )
 done
+# checksums.txt as release.yml writes it, since install.sh refuses a binary without one
+# (GOV-B74). Two more releases sit beside the real one for the refusal half below: the same
+# binaries with a digest that is not theirs, and with no checksums.txt at all.
+( cd "$WORK/releases/latest/download" && sha256sum governor-* > checksums.txt 2>/dev/null \
+	|| shasum -a 256 governor-* > checksums.txt )
+for kind in mismatch missing; do
+	mkdir -p "$WORK/$kind/latest/download"
+	cp "$WORK"/releases/latest/download/governor-* "$WORK/$kind/latest/download/"
+done
+for arch in amd64 arm64; do
+	printf '%s  governor-linux-%s\n' "$(printf 'ab%.0s' $(seq 1 32))" "$arch"
+done > "$WORK/mismatch/latest/download/checksums.txt"
 
 echo "--- generating a certificate for the local release server"
 openssl req -x509 -newkey rsa:2048 -sha256 -days 1 -nodes \
@@ -109,6 +121,40 @@ docker run --rm "${DOCKER_NET[@]}" \
 			apk add --quiet curl ca-certificates
 		fi
 		sh /work/run.sh'
+
+# ---------------------------------------------------------------------------------------
+# An unverifiable binary is refused, with the image's own sha256sum (coreutils on debian,
+# busybox on alpine), and nothing is installed. Same fetcher set-up as the happy path.
+for kind in mismatch missing; do
+	case $kind in
+	mismatch) want="checksum mismatch for governor-linux-" ;;
+	missing) want="could not download" ;;
+	esac
+	echo "--- asserting install.sh refuses a $kind checksums.txt"
+	out=$(docker run --rm "${DOCKER_NET[@]}" \
+		-v "$ROOT/install.sh:/work/install.sh:ro" \
+		-v "$WORK/cert.pem:/work/ca.pem:ro" \
+		-e GOVERNOR_BASE_URL="https://$HOSTNAME_FOR_CONTAINER:8443/$kind" \
+		-e CURL_CA_BUNDLE=/work/ca.pem \
+		"$IMAGE" \
+		sh -c 'export DEBIAN_FRONTEND=noninteractive
+			if command -v apt-get >/dev/null 2>&1; then
+				apt-get -qq update && apt-get -qq install -y curl ca-certificates >/dev/null
+			elif command -v apk >/dev/null 2>&1; then
+				apk add --quiet curl ca-certificates
+			fi
+			if sh /work/install.sh; then echo "EXIT 0"; fi
+			[ -e "$HOME/.claude" ] && echo "INSTALLED ANYWAY"
+			true' 2>&1)
+	case "$out" in
+	*"EXIT 0"* | *"INSTALLED ANYWAY"*)
+		echo "clean-install-test: install.sh accepted a binary with a $kind checksums.txt:" >&2
+		echo "$out" >&2; exit 1 ;;
+	*"$want"*"Not running it."*) echo "    refused: $(printf '%s\n' "$out" | grep -F "$want")" ;;
+	*) echo "clean-install-test: expected '$want' for a $kind checksums.txt, got:" >&2
+	   echo "$out" >&2; exit 1 ;;
+	esac
+done
 
 # ---------------------------------------------------------------------------------------
 # The no-fetcher diagnosis: correct behaviour, not a bug. A machine with neither curl nor wget

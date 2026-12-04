@@ -253,8 +253,8 @@ There are three ways in. The first two end with one plugin, `build-governor`, un
 copied from git, with its binary in the plugin's data directory
 ([§9](design.md#9-package), [§13](design.md#13-install-onboarding-and-upgrade)):
 
-1. **`install.sh`.** Downloads the binary for this OS and architecture and hands off to
-   `governor install`.
+1. **`install.sh`.** Downloads the binary for this OS and architecture, checks it against the
+   release's `checksums.txt`, and hands off to `governor install`.
 2. **Homebrew.** `brew install` supplies the binary on `PATH`, and you then run
    `governor install`.
 3. **The Claude Code plugin marketplace, on its own.** `claude plugin install` copies the

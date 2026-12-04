@@ -2,14 +2,18 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -37,18 +41,88 @@ func stubPATH(t *testing.T, stubs map[string]string) string {
 	return dir + string(os.PathListSeparator) + os.Getenv("PATH")
 }
 
-// runInstallSh runs the real install.sh with a stubbed uname and a served artefact.
-//
-// The artefact is served over HTTPS by the test rather than stubbed into curl, so the
-// script's actual download path runs — including its "did we get an empty file" check.
+// checksumsMode says what the fake release serves as checksums.txt.
+type checksumsMode int
+
+const (
+	checksumsGood     checksumsMode = iota // the served artefact's real digest
+	checksumsMismatch                      // a well-formed line with someone else's digest
+	checksumsMissing                       // 404, as a release without the file would
+	checksumsNoLine                        // a file that lists the other artefacts only
+)
+
+// installShRun is one run of the real install.sh against a fake release.
+type installShRun struct {
+	unameS, unameM string
+	script         string        // the served "binary"
+	checksums      checksumsMode // what checksums.txt holds
+	version        string        // GOVERNOR_VERSION, or "" for the default
+	path           string        // PATH, or "" for the stubbed uname in front of the real one
+}
+
+type installShResult struct {
+	code           int
+	stdout, stderr string
+	home           string   // the run's HOME, where the served stub leaves its marker
+	requested      []string // every path the fake release was asked for, in order
+}
+
+// ran says whether the downloaded binary was executed at all, by `version` or `install`.
+// The served stubs append to $HOME/ran on every invocation.
+func (r installShResult) ran() bool {
+	_, err := os.Stat(filepath.Join(r.home, "ran"))
+	return err == nil
+}
+
+// runInstallSh runs the real install.sh with a stubbed uname and a served artefact, and the
+// artefact's real digest in checksums.txt.
 func runInstallSh(t *testing.T, unameS, unameM, script string) (int, string, string) {
 	t.Helper()
+	r := runInstallShWith(t, installShRun{unameS: unameS, unameM: unameM, script: script})
+	return r.code, r.stdout, r.stderr
+}
+
+// runInstallShWith runs the real install.sh against a fake release served over TLS.
+//
+// The artefact is served over HTTPS by the test rather than stubbed into curl, so the
+// script's actual download path runs — including its "did we get an empty file" check, and
+// its fetch of checksums.txt through the same GOVERNOR_BASE_URL.
+func runInstallShWith(t *testing.T, o installShRun) installShResult {
+	t.Helper()
+
+	sum := sha256.Sum256([]byte(o.script))
+	digest := hex.EncodeToString(sum[:])
+	var mu sync.Mutex
+	var requested []string
 
 	// The served "binary" is a shell script that records the arguments it was handed. That
 	// is the whole assertion for the handoff: install.sh must exec the downloaded file with
 	// `install`, and must have proved it runs first.
 	served := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, script)
+		mu.Lock()
+		requested = append(requested, r.URL.Path)
+		mu.Unlock()
+		if path.Base(r.URL.Path) != "checksums.txt" {
+			fmt.Fprint(w, o.script)
+			return
+		}
+		// Every artefact in a real release is a different file; here all four are the
+		// same bytes, so one digest serves every name. sha256sum's own format: two spaces.
+		names := []string{"governor-darwin-amd64", "governor-darwin-arm64", "governor-linux-amd64", "governor-linux-arm64"}
+		switch o.checksums {
+		case checksumsMissing:
+			http.NotFound(w, r)
+		case checksumsMismatch:
+			for _, n := range names {
+				fmt.Fprintf(w, "%s  %s\n", strings.Repeat("ab", 32), n)
+			}
+		case checksumsNoLine:
+			fmt.Fprintf(w, "%s  governor-plan9-mips\n", digest)
+		default:
+			for _, n := range names {
+				fmt.Fprintf(w, "%s  %s\n", digest, n)
+			}
+		}
 	}))
 	t.Cleanup(served.Close)
 
@@ -66,16 +140,24 @@ func runInstallSh(t *testing.T, unameS, unameM, script string) (int, string, str
 		t.Fatalf("write test certificate: %v", err)
 	}
 
+	pathEnv := o.path
+	if pathEnv == "" {
+		pathEnv = stubPATH(t, map[string]string{"uname": unameStub(o.unameS, o.unameM)})
+	}
+	home := t.TempDir()
 	cmd := exec.Command("sh", filepath.Join("..", "..", "install.sh"))
 	cmd.Env = append(os.Environ(),
-		"PATH="+stubPATH(t, map[string]string{
-			"uname": fmt.Sprintf(`case "$1" in -s) echo %q ;; -m) echo %q ;; esac`, unameS, unameM),
-		}),
+		"PATH="+pathEnv,
 		"GOVERNOR_BASE_URL="+served.URL,
-		"HOME="+t.TempDir(),
+		"GOVERNOR_VERSION="+o.version,
+		"HOME="+home,
 		"CURL_CA_BUNDLE="+caFile,
 		"SSL_CERT_FILE="+caFile,
 	)
+	if o.version == "" {
+		// Unset rather than empty, so the script's own default is what runs.
+		cmd.Env = withoutEnv(cmd.Env, "GOVERNOR_VERSION")
+	}
 	var stdout, stderr strings.Builder
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -86,7 +168,24 @@ func runInstallSh(t *testing.T, unameS, unameM, script string) (int, string, str
 	} else if err != nil {
 		t.Fatalf("run install.sh: %v", err)
 	}
-	return code, stdout.String(), stderr.String()
+	mu.Lock()
+	defer mu.Unlock()
+	return installShResult{code, stdout.String(), stderr.String(), home, append([]string(nil), requested...)}
+}
+
+func unameStub(s, m string) string {
+	return fmt.Sprintf(`case "$1" in -s) echo %q ;; -m) echo %q ;; esac`, s, m)
+}
+
+// withoutEnv drops every entry for key, so the last one set does not have to win.
+func withoutEnv(env []string, key string) []string {
+	var out []string
+	for _, e := range env {
+		if !strings.HasPrefix(e, key+"=") {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // certPEM renders a DER certificate as the PEM file curl and wget want.
@@ -101,6 +200,7 @@ func certPEM(der []byte) ([]byte, error) {
 // recordingGovernor is a stand-in for the release binary. It answers `version` so the
 // script's "does it run" check passes, and echoes whatever else it is given.
 const recordingGovernor = `#!/bin/sh
+echo "$*" >> "$HOME/ran"
 case "$1" in
 version) echo "governor 0.0.0-stub"; exit 0 ;;
 esac
@@ -183,5 +283,100 @@ func TestInstallShChecksTheBinaryRunsFirst(t *testing.T) {
 	}
 	if strings.Contains(stdout, "HANDOFF") {
 		t.Error("install.sh handed off to a binary it could not run")
+	}
+}
+
+// ---------------------------------------------------------------------------------------
+// GOV-B74: install.sh checks the download against the release's checksums.txt.
+// ---------------------------------------------------------------------------------------
+
+// A download whose digest is the listed one is verified and installed, and checksums.txt came
+// from the same release, through the same GOVERNOR_BASE_URL, as the binary.
+func TestInstallShVerifiesAGoodChecksum(t *testing.T) {
+	for _, tc := range []struct{ version, dir string }{
+		{"", "/latest/download/"},
+		{"v1.2.3", "/download/v1.2.3/"},
+	} {
+		t.Run("version="+tc.version, func(t *testing.T) {
+			r := runInstallShWith(t, installShRun{unameS: "Darwin", unameM: "arm64", script: recordingGovernor, version: tc.version})
+			if r.code != 0 {
+				t.Fatalf("exit %d\nstdout: %s\nstderr: %s", r.code, r.stdout, r.stderr)
+			}
+			if !strings.Contains(r.stdout, "Verified governor-darwin-arm64") || !strings.Contains(r.stdout, "HANDOFF: install") {
+				t.Errorf("a good checksum did not verify and hand off:\n%s", r.stdout)
+			}
+			want := []string{tc.dir + "governor-darwin-arm64", tc.dir + "checksums.txt"}
+			if strings.Join(r.requested, " ") != strings.Join(want, " ") {
+				t.Errorf("requested %v, want %v: the binary and its digest must come from one release", r.requested, want)
+			}
+		})
+	}
+}
+
+// A mismatched digest, a missing checksums.txt and a checksums.txt with no line for this
+// artefact are each refused in one line, and the download is NEVER EXECUTED: not by install,
+// and not by the "does it run" check either, which runs it too.
+func TestInstallShRefusesAnUnverifiedBinary(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mode checksumsMode
+		want string
+	}{
+		{"mismatch", checksumsMismatch, "checksum mismatch for governor-darwin-arm64"},
+		{"missing", checksumsMissing, "could not download"},
+		{"no line", checksumsNoLine, "has no line for governor-darwin-arm64"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := runInstallShWith(t, installShRun{unameS: "Darwin", unameM: "arm64", script: recordingGovernor, checksums: tc.mode})
+			if r.code == 0 {
+				t.Fatalf("exit 0 with %s:\n%s", tc.name, r.stdout)
+			}
+			if !strings.Contains(r.stderr, tc.want) || !strings.Contains(r.stderr, "Not running it.") {
+				t.Errorf("stderr does not say %q and that it will not run it:\n%s", tc.want, r.stderr)
+			}
+			if n := strings.Count(strings.TrimSpace(r.stderr), "\n"); n != 0 {
+				t.Errorf("the refusal is %d lines, want one:\n%s", n+1, r.stderr)
+			}
+			if r.ran() {
+				t.Error("install.sh executed a binary it could not verify")
+			}
+		})
+	}
+}
+
+// With neither sha256sum nor shasum, install.sh says it cannot verify and what to install,
+// and stops. It does not download and run the binary unchecked.
+//
+// PATH holds only a stubbed uname, so neither hashing tool can be found however the host is
+// set up. The refusal comes before any download, so nothing else is needed.
+func TestInstallShRefusesWithoutAHashTool(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "uname"), []byte("#!/bin/sh\n"+unameStub("Darwin", "arm64")), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := runInstallShWith(t, installShRun{unameS: "Darwin", unameM: "arm64", script: recordingGovernor, path: dir})
+	if r.code == 0 {
+		t.Fatalf("exit 0 with no hashing tool:\n%s", r.stdout)
+	}
+	for _, want := range []string{"cannot verify", "sha256sum", "shasum", "Install"} {
+		if !strings.Contains(r.stderr, want) {
+			t.Errorf("stderr does not say %q:\n%s", want, r.stderr)
+		}
+	}
+	if len(r.requested) != 0 || r.ran() {
+		t.Errorf("downloaded %v (ran=%v) with nothing to verify it with", r.requested, r.ran())
+	}
+}
+
+// The line release.yml rewrites is still there, in the shape its sed expects. If it moved,
+// the release's own install.sh would silently fall back to latest and reopen the race.
+func TestInstallShKeepsTheVersionLineReleaseRewrites(t *testing.T) {
+	body := readRepo(t, "install.sh")
+	if strings.Count(body, `VERSION="${GOVERNOR_VERSION:-latest}"`) != 1 {
+		t.Fatal(`install.sh must carry exactly one VERSION="${GOVERNOR_VERSION:-latest}" line; release.yml stamps the tag into it`)
+	}
+	wf := readRepo(t, ".github/workflows/release.yml")
+	if !strings.Contains(wf, `VERSION="\${GOVERNOR_VERSION:-latest}"`) || !strings.Contains(wf, "dist/install.sh") {
+		t.Error("release.yml no longer stamps the tag into the install.sh it attaches")
 	}
 }

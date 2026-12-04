@@ -101,6 +101,21 @@ jobs:
           chmod +x governor-*
           sha256sum governor-* > checksums.txt
           cat checksums.txt
+      - name: install.sh, pinned to this release
+        # The documented one-liner fetches install.sh from releases/latest/download (GOV-B74), so
+        # the script changes only when a release does. This copy has THIS tag written into its
+        # VERSION default, so the binary and the checksums.txt it downloads are this release's,
+        # fetched from download/<tag>/ rather than resolved through releases/latest twice. It is
+        # not listed in checksums.txt: it is what reads that file, so it is verified by reading it
+        # (README, "download, read, then run").
+        run: |
+          sed 's|^VERSION="\${GOVERNOR_VERSION:-latest}"$|VERSION="${GOVERNOR_VERSION:-'"${GITHUB_REF_NAME}"'}"|' \
+            install.sh > dist/install.sh
+          grep -qx 'VERSION="${GOVERNOR_VERSION:-'"${GITHUB_REF_NAME}"'}"' dist/install.sh || {
+            echo "release: could not pin install.sh to ${GITHUB_REF_NAME}; its VERSION line changed shape" >&2
+            exit 1
+          }
+          sh -n dist/install.sh
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26'
@@ -142,12 +157,27 @@ jobs:
       - name: install.sh unmodified, doctor, reinstall, uninstall byte-identical
         # A short HOME: the daemon's socket lives under it and macOS caps sockaddr_un at 104
         # bytes, which a $TMPDIR-based path can exceed (transport.MaxSocketPath).
+        #
+        # The script is the documented one-liner's, from releases/latest/download, so this is
+        # also the good-checksum case on macOS (shasum, no sha256sum): the published binary is
+        # verified against the published checksums.txt before it runs (GOV-B74).
         run: |
           export HOME="$(mktemp -d /tmp/h.XXXXXX)"
           curl -fsSL --proto '=https' --tlsv1.2 \
-            "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_REF_NAME}/install.sh" \
+            "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install.sh" \
             -o "$RUNNER_TEMP/install.sh"
+          grep -qx 'VERSION="${GOVERNOR_VERSION:-'"${GITHUB_REF_NAME}"'}"' "$RUNNER_TEMP/install.sh" || {
+            echo "releases/latest/download/install.sh is not pinned to ${GITHUB_REF_NAME}" >&2
+            exit 1
+          }
           INSTALL_SH="$RUNNER_TEMP/install.sh" sh scripts/clean-install-in-container.sh
+      - name: install.sh refuses a mismatched and a missing checksums.txt
+        # A published release cannot serve a bad digest, so this half runs against a local copy
+        # of this release (scripts/installsh-refusals.sh), with the macOS shasum doing the check.
+        run: |
+          export HOME="$(mktemp -d /tmp/h.XXXXXX)"
+          bash scripts/installsh-refusals.sh "$RUNNER_TEMP/install.sh" \
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/governor-darwin-arm64"
 
   # The release's own governor.rb, on a fresh macOS runner. A job of its own rather than a step of
   # clean-macos because, unlike install.sh, it downloads from THIS tag's release, not from
