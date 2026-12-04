@@ -60,6 +60,70 @@ releases keep the two-step sentence, which is what those releases needed.
 Releases are fixed by a new patch version and never by moving a tag. [0.1.1](#011---2026-10-29)
 is the first example.
 
+## [0.1.14] - 2026-12-04
+
+Protocol and config schema are unchanged (`protocol 1`, `config schema 1`), and no hook is
+added to or removed from what `governor install` writes. Upgrading takes the usual step only:
+rerun the install one-liner, or `brew upgrade governor`. **Upgrading onto this release from
+0.1.13 or earlier on the brew route still needs `$(brew --prefix)/opt/governor/bin/governor
+install` once**, because the daemon being replaced predates the follower described below. Open
+Claude Code sessions do not need restarting.
+
+**The install one-liner has moved** to
+`curl -fsSL https://github.com/peter3605/claude-governor/releases/latest/download/install.sh | sh`.
+The old `raw.githubusercontent.com/.../main/install.sh` address still works.
+
+### Added
+
+- **The Claude Code marketplace is a complete install on its own.** `claude plugin marketplace
+  add peter3605/claude-governor` and `claude plugin install build-governor@claude-governor`
+  install everything, with nothing to run in a terminal first. The first session downloads the
+  release binary for your OS and architecture, checks it against the release's
+  `checksums.txt`, and says it is not governed yet; the next session is. `claude plugin
+  uninstall` removes it, and the daemon exits by itself. A plugin cannot set a status line, so
+  this route has none; the README gives the line to add.
+  ([#137](https://github.com/peter3605/claude-governor/pull/137))
+- **`governor upgrade`**, one command that upgrades on whichever route you installed by. On
+  the brew route the daemon now follows `brew upgrade` by itself, replacing itself within about
+  30 seconds once nothing is held or waiting. The status line says `stale daemon: governor
+  upgrade` when the running daemon is older than the installed binary.
+  ([#140](https://github.com/peter3605/claude-governor/pull/140))
+- **The daemon learns your machine's normal load from use.** It keeps the median run queue of
+  the last 72 hours of ordinary work and, once it has 24 hours, sets the cut from that instead
+  of from one moment at install. Time with a build running or a request waiting is left out.
+  You no longer need to re-run `governor calibrate` while working; a manual calibrate still
+  wins for 24 hours after you run it. `governor doctor` says whether the cut in force is
+  learned or calibrated.
+  ([#141](https://github.com/peter3605/claude-governor/pull/141))
+
+### Changed
+
+- **Install keeps your own status line.** A `statusLine` you already had is now run first, with
+  the governor's line printed under it, instead of being replaced until uninstall. Your command
+  has one second; if it fails or hangs, only its part is lost. `--no-statusline` leaves the key
+  alone, and uninstall restores your original.
+  ([#135](https://github.com/peter3605/claude-governor/pull/135))
+- **Installing with Claude Code open succeeds.** Install used to fail, and exit 1, when sessions
+  started before it were still running. It now finishes, exits 0, and names the sessions to
+  restart. `governor doctor` on its own still fails until they are restarted.
+  ([#136](https://github.com/peter3605/claude-governor/pull/136))
+- **`install.sh` checks the binary before running it.** It downloads the release's
+  `checksums.txt` and refuses, in one line, a binary whose sha256 is not the listed one, a
+  release without the file, or a machine with neither `sha256sum` nor `shasum`. The script is
+  now an asset of each release, pinned to that release, so the script, the binary and the
+  checksums always come from the same one. The README also gives a download, read, then run
+  form. ([#PR](https://github.com/peter3605/claude-governor/pull/PR))
+
+### Fixed
+
+- **A build inside a subagent can take the first-slot escape again.** Under a cut to one slot,
+  a session whose subagent ran a build was always refused, because the subagent's own small
+  lease counted as the session already holding something.
+  ([#138](https://github.com/peter3605/claude-governor/pull/138))
+- **The advisory tool answers for the session that asks.** It used to ask as a session holding
+  nothing, so it could say yes to a build the gate then refused.
+  ([#139](https://github.com/peter3605/claude-governor/pull/139))
+
 ## [0.1.13] - 2026-11-30
 
 Protocol and config schema are unchanged (`protocol 1`, `config schema 1`), and no hook is
