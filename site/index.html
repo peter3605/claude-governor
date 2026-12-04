@@ -808,6 +808,7 @@ claude plugin install build-governor@claude-governor">Copy</button>
         <h3 style="margin-top:0">It measures your machine first</h3>
         <p>Install ends by running <code>governor calibrate</code>: your core count, your performance-core split, your RAM, and what your run queue already sits at while you work — then a short, announced load probe of <span data-fig="probe-seconds">3.75 seconds</span> to find how many cores your hardware really delivers in parallel.</p>
         <p>That is not the number it advertises: a laptop with four performance and four efficiency cores measures about <span data-fig="probe-cores">5.6 of 8</span>.</p>
+        <p>The run-queue reading is one moment, so from then on the daemon learns it from your real use, leaving out the time builds were running. After a day of use it replaces the install-time reading. There is nothing to re-run.</p>
       </div>
     </div>
 

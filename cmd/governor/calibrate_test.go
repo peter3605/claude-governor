@@ -281,8 +281,10 @@ func TestCalibrateIsIdempotentInTheWayInstallNeeds(t *testing.T) {
 			t.Errorf("config has no %q key after two calibration runs", want)
 		}
 	}
-	// The store owns eight keys. Anything beyond that after two runs means a run added one.
-	if len(doc) > 8 {
+	// The store writes eight keys unconditionally, and a calibration that measured the cut adds
+	// a ninth saying so (run_queue_source, GOV-B73). Anything beyond that after two runs means
+	// a run added one.
+	if len(doc) > 9 {
 		t.Errorf("config grew to %d keys after two runs: %v", len(doc), doc)
 	}
 }

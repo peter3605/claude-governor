@@ -64,6 +64,9 @@ const (
 	keyProbeEffective = "probe_effective_cores"
 	keyClockCutFrac   = "clock_cut_frac"
 	keyClockClearFrac = "clock_clear_frac"
+	keyRunQueueSource = "run_queue_source"
+	keyLearnedAt      = "learned_at"
+	keyLearnedFrom    = "learned_from"
 )
 
 // document is the typed view of the known keys. Every field is a pointer so that "absent"
@@ -81,6 +84,9 @@ type document struct {
 	ProbeEffective *float64 `json:"probe_effective_cores"`
 	ClockCutFrac   *float64 `json:"clock_cut_frac"`
 	ClockClearFrac *float64 `json:"clock_clear_frac"`
+	RunQueueSource *string  `json:"run_queue_source"`
+	LearnedAt      *string  `json:"learned_at"`
+	LearnedFrom    *string  `json:"learned_from"`
 }
 
 func (s *FileStore) targetSchema() int {
@@ -183,6 +189,15 @@ func (s *FileStore) Load(ctx context.Context) (Config, error) {
 		c.ProbeEffectiveCores = *typed.ProbeEffective
 	}
 	c.ClockCutFrac, c.ClockClearFrac = typed.ClockCutFrac, typed.ClockClearFrac
+	if typed.RunQueueSource != nil {
+		c.RunQueueSource = *typed.RunQueueSource
+	}
+	if typed.LearnedAt != nil {
+		c.LearnedAt = *typed.LearnedAt
+	}
+	if typed.LearnedFrom != nil {
+		c.LearnedFrom = *typed.LearnedFrom
+	}
 	c.Unknown = s.unknown(doc)
 	return c, nil
 }
@@ -246,7 +261,8 @@ func (s *FileStore) unknown(doc map[string]json.RawMessage) map[string]any {
 		switch k {
 		case keySchema, keyEndpoint, keySetpoint, keyBMax, keyWaitMaxMS,
 			keyRunQueueMax, keyCalibratedAt, keyCalibratedFrom, keyProbeEffective,
-			keyClockCutFrac, keyClockClearFrac:
+			keyClockCutFrac, keyClockClearFrac,
+			keyRunQueueSource, keyLearnedAt, keyLearnedFrom:
 			continue
 		}
 		names = append(names, k)
@@ -303,6 +319,17 @@ func (s *FileStore) Save(ctx context.Context, c Config) error {
 	}
 	if c.ClockClearFrac != nil {
 		doc[keyClockClearFrac] = *c.ClockClearFrac
+	}
+	// The learned cut's record (GOV-B73), written only once the daemon has learned one, so a
+	// config from before it round-trips byte-identical.
+	if c.RunQueueSource != "" {
+		doc[keyRunQueueSource] = c.RunQueueSource
+	}
+	if c.LearnedAt != "" {
+		doc[keyLearnedAt] = c.LearnedAt
+	}
+	if c.LearnedFrom != "" {
+		doc[keyLearnedFrom] = c.LearnedFrom
 	}
 	for k, v := range c.Unknown {
 		if _, clash := doc[k]; clash {
