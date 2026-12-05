@@ -225,15 +225,161 @@ func TestRateLimitsWriteRule(t *testing.T) {
 			t.Errorf("five_hour = %+v, want 28%% used", w)
 		}
 	})
-	t.Run("a window that disappears is rewritten at once", func(t *testing.T) {
+	// A window the capture lacks is kept while it is live (GOV-B80), so it disappears from the
+	// file only once its reset has passed.
+	t.Run("a window that disappears after its reset is dropped", func(t *testing.T) {
 		path, _ := setup(t, 2*time.Second)
 		r := ratesOf(t, sampleRateLimitsPayload)
 		delete(r.Windows, "five_hour")
-		writeRateLimits(&bytes.Buffer{}, *r, goldenNow)
+		writeRateLimits(&bytes.Buffer{}, *r, time.Unix(1795507201, 0))
 		if e, _ := readExport(t, filepath.Dir(path)); e.Windows["five_hour"] != nil || len(e.Windows) != 1 {
 			t.Errorf("windows = %+v, want seven_day alone", e.Windows)
 		}
 	})
+	// The merge makes a stale session's write identical to the file, so the 30 s rule leaves
+	// it alone: fewer writes, not more.
+	t.Run("a stale capture under 30 s leaves the file alone", func(t *testing.T) {
+		path, stamp := setup(t, 10*time.Second)
+		stale := strings.Replace(sampleRateLimitsPayload, `"used_percentage":27`, `"used_percentage":20`, 1)
+		writeRateLimits(&bytes.Buffer{}, *ratesOf(t, stale), goldenNow)
+		if got := mtime(t, path); !got.Equal(stamp) {
+			t.Errorf("mtime moved from %v to %v for a stale capture", stamp, got)
+		}
+	})
+}
+
+// headroom §5.1's merge rule (amended 2026-12-04 and 2026-12-05), one row per clause.
+func TestMergeRateLimits(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	at := func(d time.Duration) float64 { return float64(now.Add(d).Unix()) }
+	win := func(pct float64, resets float64) *rateWindow { return &rateWindow{UsedPct: pct, ResetsAt: resets} }
+	r1, r2 := at(2*time.Hour), at(3*time.Hour) // two five_hour resets, r2 the newer
+
+	type windows = map[string]*rateWindow
+	for _, tc := range []struct {
+		name          string
+		file, capture windows // a nil file is "no file to merge with"
+		want          windows
+	}{
+		{"no file: the capture as it came",
+			nil, windows{"five_hour": win(25, r1), "spend_limit": nil},
+			windows{"five_hour": win(25, r1), "spend_limit": nil}},
+		{"same resets_at, lower used_pct: the file's value is kept",
+			windows{"five_hour": win(25, r1)}, windows{"five_hour": win(22, r1)},
+			windows{"five_hour": win(25, r1)}},
+		{"same resets_at, a 20-point drop is still stale: no account-switch exception",
+			windows{"five_hour": win(60, r1)}, windows{"five_hour": win(5, r1)},
+			windows{"five_hour": win(60, r1)}},
+		{"same resets_at, higher used_pct: the capture wins",
+			windows{"five_hour": win(25, r1)}, windows{"five_hour": win(27, r1)},
+			windows{"five_hour": win(27, r1)}},
+		{"older resets_at: the file's window is kept",
+			windows{"five_hour": win(3, r2)}, windows{"five_hour": win(90, r1)},
+			windows{"five_hour": win(3, r2)}},
+		{"newer resets_at: the capture replaces it, lower or not (a reset)",
+			windows{"five_hour": win(90, r1)}, windows{"five_hour": win(3, r2)},
+			windows{"five_hour": win(3, r2)}},
+		{"absent from the capture, live in the file: kept",
+			windows{"five_hour": win(25, r1), "seven_day": win(40, at(48*time.Hour))}, windows{"seven_day": win(41, at(48*time.Hour))},
+			windows{"five_hour": win(25, r1), "seven_day": win(41, at(48*time.Hour))}},
+		{"null in the capture, live in the file: kept",
+			windows{"spend_limit": win(10, at(24*time.Hour))}, windows{"spend_limit": nil},
+			windows{"spend_limit": win(10, at(24*time.Hour))}},
+		{"absent from the capture, passed in the file: dropped",
+			windows{"five_hour": win(25, at(-time.Second))}, windows{},
+			windows{}},
+		{"null in the capture, passed in the file: null, as sent",
+			windows{"spend_limit": win(10, at(-time.Minute))}, windows{"spend_limit": nil},
+			windows{"spend_limit": nil}},
+		{"absent from the capture, null in the file: dropped",
+			windows{"spend_limit": nil}, windows{},
+			windows{}},
+		{"a passed file window loses to any capture, even an older one",
+			windows{"five_hour": win(80, at(-time.Second))}, windows{"five_hour": win(1, at(-time.Hour))},
+			windows{"five_hour": win(1, at(-time.Hour))}},
+		{"a capture past the reset-time bound is treated as absent",
+			windows{"five_hour": win(25, r1)}, windows{"five_hour": win(99, at(5*time.Hour+61*time.Second))},
+			windows{"five_hour": win(25, r1)}},
+		{"a capture past the bound with nothing in the file is not written",
+			nil, windows{"five_hour": win(99, at(6*time.Hour))},
+			windows{}},
+		{"a capture just inside the bound is real",
+			nil, windows{"five_hour": win(1, at(5*time.Hour+59*time.Second))},
+			windows{"five_hour": win(1, at(5*time.Hour+59*time.Second))}},
+		{"a file window past the bound is dropped, not kept",
+			windows{"five_hour": win(99, at(6*time.Hour))}, windows{},
+			windows{}},
+		{"a file window past the bound does not outrank an older capture",
+			windows{"five_hour": win(99, at(6*time.Hour))}, windows{"five_hour": win(30, r1)},
+			windows{"five_hour": win(30, r1)}},
+		{"seven_day is bounded at 7 days",
+			windows{"seven_day": win(50, at(7*24*time.Hour+2*time.Minute))}, windows{"seven_day": win(40, at(6*24*time.Hour))},
+			windows{"seven_day": win(40, at(6*24*time.Hour))}},
+		{"a window this binary does not know is bounded at 7 days, and merged like any other",
+			windows{"opus_week": win(12, at(6*24*time.Hour))}, windows{"opus_week": win(9, at(6*24*time.Hour))},
+			windows{"opus_week": win(12, at(6*24*time.Hour))}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var have *rateLimitsExport
+			if tc.file != nil {
+				have = &rateLimitsExport{V: 1, Writer: "governor", CapturedAt: 1, rateLimits: rateLimits{CCVersion: "old", Windows: tc.file}}
+			}
+			got := mergeRateLimits(have, rateLimits{CCVersion: "2.1.331", Windows: tc.capture}, now)
+			if got.CCVersion != "2.1.331" {
+				t.Errorf("cc_version = %q, want the capture's", got.CCVersion)
+			}
+			if len(got.Windows) != len(tc.want) {
+				t.Fatalf("windows = %s, want %s", fmtWindows(got.Windows), fmtWindows(tc.want))
+			}
+			for name, w := range tc.want {
+				g, ok := got.Windows[name]
+				if !ok || (g == nil) != (w == nil) || (w != nil && *g != *w) {
+					t.Errorf("windows = %s, want %s", fmtWindows(got.Windows), fmtWindows(tc.want))
+					break
+				}
+			}
+		})
+	}
+}
+
+func fmtWindows(ws map[string]*rateWindow) string {
+	raw, _ := json.Marshal(ws)
+	return string(raw)
+}
+
+// A file the merge cannot read is overwritten with the capture, never a reason not to write.
+func TestRateLimitsUnreadableFileIsOverwritten(t *testing.T) {
+	for _, tc := range []struct{ name, content string }{
+		{"not JSON", "garbage"},
+		{"another format version", `{"v":2,"writer":"governor","windows":{"five_hour":{"used_pct":99,"resets_at":1795507200}}}`},
+		{"too large to be an export", `{"v":1,"pad":"` + strings.Repeat("x", rateLimitsReadCap) + `"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := isolateState(t)
+			if err := os.WriteFile(filepath.Join(dir, rateLimitsFile), []byte(tc.content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			writeRateLimits(&bytes.Buffer{}, *ratesOf(t, sampleRateLimitsPayload), goldenNow)
+			if e, raw := readExport(t, dir); e.V != 1 || e.Windows["five_hour"] == nil || e.Windows["five_hour"].UsedPct != 27 {
+				t.Errorf("export = %s, want the capture written", raw)
+			}
+		})
+	}
+}
+
+// GOV-B80, reproduced: an idle session re-sends the value it last received, with the same
+// resets_at, after a busy one has written a newer, higher one. Last writer must not win.
+func TestAnIdleSessionCannotLowerTheExport(t *testing.T) {
+	dir := isolateState(t)
+	fresh := strings.Replace(sampleRateLimitsPayload, `"used_percentage":27`, `"used_percentage":25`, 1)
+	writeRateLimits(&bytes.Buffer{}, *ratesOf(t, fresh), goldenNow)
+	stale := strings.Replace(sampleRateLimitsPayload, `"used_percentage":27`, `"used_percentage":22`, 1)
+	writeRateLimits(&bytes.Buffer{}, *ratesOf(t, stale), goldenNow.Add(2*time.Second))
+
+	e, raw := readExport(t, dir)
+	if w := e.Windows["five_hour"]; w == nil || w.UsedPct != 25 || w.ResetsAt != 1795507200 {
+		t.Errorf("five_hour = %+v after a stale 22%% capture, want the file's 25%% kept (file: %s)", w, raw)
+	}
 }
 
 func globAll(t *testing.T, dir, pattern string) []string {

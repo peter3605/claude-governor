@@ -4235,12 +4235,26 @@ instead of over the first one's.
 status line `rate_limits` (the 5-hour and weekly usage percentages) and gives no hook any of it,
 so on a machine where the governor owns the `statusLine` slot it is the only process that sees
 them. It writes them down for another plugin to read; the format is fixed by headroom's
-`docs/design.md` §5.1, which is the source of truth, and the governor neither renders the figures
-nor reads the file back. It follows `statusline.json`'s rules exactly: written only after the line
-is printed, never on the abandonable path, never creating the directory. A window the payload did
-not send is absent from the file, never 0. An unchanged export under 30 s old is left alone, so
-twenty sessions on a 2 s refresh do not rewrite it ten times a second. Its staging name is random,
-because every session writes it, and so it is swept by pattern.
+`docs/design.md` §5.1, which is the source of truth, and the governor does not render the figures.
+It follows `statusline.json`'s rules exactly: written only after the line is printed, never on the
+abandonable path, never creating the directory. A window the payload did not send is absent from
+the file, never 0. An unchanged export under 30 s old is left alone, so twenty sessions on a 2 s
+refresh do not rewrite it ten times a second. Its staging name is random, because every session
+writes it, and so it is swept by pattern.
+
+**Each write merges with the file it replaces (GOV-B80).** An idle session re-sends the
+`rate_limits` it last received, so a plain overwrite let a stale value replace a fresh one: headroom
+saw this export read 9 to 22 while the account was at 25, and lagged it by up to 3 points for up to
+17 minutes. Before writing, the export is read back and merged window by window by §5.1's merge rule
+(amended 2026-12-04, with its reset-time bound of 2026-12-05): the same `resets_at` and a lower
+`used_pct` keeps the file's value, an older `resets_at` keeps the file's window, a newer one
+replaces it, and a window the capture lacks or sends as `null` is kept while its `resets_at` is in
+the future. A `resets_at` further ahead than the window's length (5 h, or 7 days) plus 60 s is not
+real and is ignored. Freshness is never judged by `captured_at`, which a stale session stamps fresh.
+The 30 s rule compares the merged object with the file, so a stale session's write usually changes
+nothing and is skipped. Read, merge and rename are not atomic across sessions, and take no lock: a
+value lost to that race returns with the next fresh capture, and readers already treat a lower value
+as stale.
 
 `statusline.json` is a one-second cache of the last status reply (GOV-10). The statusline is
 run on every assistant message in every session, and since GOV-B07 on a two-second timer as
