@@ -36,7 +36,7 @@ const calibrateBudget = 30 * time.Second
 // does NOT write a setpoint or an EWMA window — both would be numbers no code reads, and the
 // reasoning for each is recorded in internal/calibrate's package comment.
 func runCalibrate(args []string, stdout, stderr io.Writer) int {
-	return calibrateCommand(args, stdout, stderr, true, false)
+	return calibrateCommand(args, stdout, stdout, stderr, true, false)
 }
 
 // calibrateCommand is runCalibrate with two switches, both of which install turns the other
@@ -51,7 +51,13 @@ func runCalibrate(args []string, stdout, stderr io.Writer) int {
 // included, and a reinstall that threw away days of use for the minute it happened to run in
 // would put back exactly the problem the learner exists to remove. A person who runs
 // `governor calibrate` is asking for a measurement now, and gets one (Done-when clause 4).
-func calibrateCommand(args []string, stdout, stderr io.Writer, checkDaemon, keepLearned bool) int {
+//
+// detail is where the report goes: the measurements, what was kept and where it was written.
+// stdout keeps what a person must see whatever else is hidden, which is the probe's
+// announcement before it loads the machine and a b_max that was not lowered. The command
+// passes stdout for both; install passes io.Discard unless --verbose (GOV-B77), because its
+// short summary is read in one look and the calibration report is not part of it.
+func calibrateCommand(args []string, stdout, detail, stderr io.Writer, checkDaemon, keepLearned bool) int {
 	fs := flag.NewFlagSet("governor calibrate", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dryRun := fs.Bool("dry-run", false, "measure and print, but write nothing")
@@ -100,7 +106,7 @@ func calibrateCommand(args []string, stdout, stderr io.Writer, checkDaemon, keep
 	o := calibrate.Resolve(calibrate.Derive(m), prev)
 
 	if !*quiet {
-		fmt.Fprint(stdout, calibrate.Report(m, o, prev))
+		fmt.Fprint(detail, calibrate.Report(m, o, prev))
 	}
 	if m.Probe.BelowBasis {
 		// Printed even with --quiet: it is the one way a machine that really has become
@@ -122,7 +128,7 @@ func calibrateCommand(args []string, stdout, stderr io.Writer, checkDaemon, keep
 	switch {
 	case keepLearned && before.CutLearned() && before.RunQueueMax > 0:
 		// Kept: the learned cut and its record stand, and the report says so.
-		fmt.Fprintf(stdout, "\nrun-queue cut %.2f per core kept: learned by the daemon %s from real use. "+
+		fmt.Fprintf(detail, "\nrun-queue cut %.2f per core kept: learned by the daemon %s from real use. "+
 			"`%s` replaces it with a reading taken now.\n",
 			before.RunQueueMax, before.LearnedAt, governorCommand("calibrate"))
 	case !o.RunQueueMaxKept && o.RunQueueMax > 0:
@@ -150,7 +156,7 @@ func calibrateCommand(args []string, stdout, stderr io.Writer, checkDaemon, keep
 	if *quiet {
 		fmt.Fprintf(stdout, "calibrated: run-queue cut %s, b_max %s%s\n", quietCut(o.RunQueueMax), quietBMax(o.BMax), keptNote(o))
 	} else {
-		fmt.Fprintf(stdout, "\nwritten to %s\n", path)
+		fmt.Fprintf(detail, "\nwritten to %s\n", path)
 	}
 	if checkDaemon {
 		noteDaemonDrift(stdout)

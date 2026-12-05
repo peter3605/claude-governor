@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/peter3605/claude-governor/internal/config"
 	"github.com/peter3605/claude-governor/internal/trace"
 )
 
@@ -443,7 +444,9 @@ func installTwice(t *testing.T, brew bool) {
 	// Waiting past the boundary is what makes "no second backup" a real assertion.
 	time.Sleep(1100 * time.Millisecond)
 
-	second := installOK(t)
+	// --verbose, because the per-path report is what this reads (GOV-B77): the default
+	// summary does not list paths.
+	second := installOK(t, "--verbose")
 	afterSecond := snapshot(t, p.home)
 
 	if diff := diffSnapshots(afterFirst, afterSecond); len(diff) > 0 {
@@ -696,7 +699,7 @@ func TestInstallPrintsWhatItTouched(t *testing.T) {
 	mkdirAll(t, filepath.Dir(p.settings))
 	writeFileT(t, p.settings, realisticSettings)
 
-	out := installOK(t)
+	out := installOK(t, "--verbose")
 
 	for _, want := range []string{p.plugin, p.settings} {
 		if !strings.Contains(out, short(want)) {
@@ -846,7 +849,7 @@ func TestInstallAddsTheRefreshIntervalToAnOlderGovernorStatusLine(t *testing.T) 
 	settings["statusLine"] = sl
 	writeJSON(t, p.settings, settings)
 
-	out := installOK(t)
+	out := installOK(t, "--verbose")
 
 	after, _ := readJSON(t, p.settings)["statusLine"].(map[string]any)
 	if _, ok := after["refreshInterval"]; !ok {
@@ -1327,7 +1330,7 @@ func TestDoctorDoesNotFailAnInstallWithoutTheStatusLine(t *testing.T) {
 func TestInstallVerifiesItselfWithDoctor(t *testing.T) {
 	t.Run("a clean install prints a passing report", func(t *testing.T) {
 		p := stagedHome(t)
-		code, stdout, stderr := runReal(t, p, "install")
+		code, stdout, stderr := runReal(t, p, "install", "--verbose")
 		t.Cleanup(func() { runReal(t, p, "uninstall", "--purge") })
 		if code != 0 {
 			t.Fatalf("governor install: exit %d\nstdout: %s\nstderr: %s", code, stdout, stderr)
@@ -1402,12 +1405,117 @@ func TestInstallVerifiesItselfWithDoctor(t *testing.T) {
 		if !strings.Contains(stdout.String(), "FAIL") {
 			t.Errorf("install failed without naming a failing check:\n%s", stdout.String())
 		}
+		// GOV-B77 clause 4: this is the default, short mode, and a failure in it still comes
+		// with its fix, without --verbose. The full report is what it must not need.
+		if strings.Contains(stdout.String(), "governor doctor ---") {
+			t.Errorf("a short install printed the full doctor report:\n%s", stdout.String())
+		}
+		if !regexp.MustCompile(`(?m)^FAIL .*\n\s+fix\s+\S`).MatchString(stdout.String()) {
+			t.Errorf("a failing check was printed without its fix line:\n%s", stdout.String())
+		}
 		// The files really did land. Without this the test would pass just as well against
 		// an installer that refused early, which is a different thing entirely.
 		if _, statErr := os.Stat(p.hooks); statErr != nil {
 			t.Errorf("the hooks were not written, so this is not the failure being tested: %v", statErr)
 		}
 	})
+}
+
+// GOV-B77: a successful install prints a summary read in one look, and --verbose prints what
+// install printed before it: every path with what was done to it, the calibration report and
+// the full doctor report. Both modes run the same install, so both exit 0 here, and the second
+// (verbose) run is also the idempotency check clause 5 asks for: every step unchanged.
+func TestInstallPrintsAShortSummaryAndVerboseEverything(t *testing.T) {
+	p := stagedHome(t)
+	mkdirAll(t, filepath.Dir(p.settings))
+	writeFileT(t, p.settings, realisticSettings)
+	code, brief, stderr := runReal(t, p, "install")
+	t.Cleanup(func() { runReal(t, p, "uninstall", "--purge") })
+	if code != 0 {
+		t.Fatalf("governor install: exit %d\nstdout: %s\nstderr: %s", code, brief, stderr)
+	}
+	for _, want := range []string{
+		"governor " + binaryVersion + " installed.",
+		"Measuring this machine",
+		"Next:",
+		"Check:    governor doctor",
+		"Remove:   governor uninstall",
+		"governor install --verbose",
+	} {
+		if !strings.Contains(brief, want) {
+			t.Errorf("the short summary does not say %q:\n%s", want, brief)
+		}
+	}
+	for _, not := range []string{"--- governor calibrate ---", "--- governor doctor ---", "checks, ", "derived"} {
+		if strings.Contains(brief, not) {
+			t.Errorf("the short summary printed %q, which is --verbose's:\n%s", not, brief)
+		}
+	}
+	// No per-path line, and no passing check: those are what made the old output long.
+	if m := regexp.MustCompile(`(?m)^(created|updated|unchanged|skipped|ok)\s`).FindString(brief); m != "" {
+		t.Errorf("the short summary printed a %q line:\n%s", strings.TrimSpace(m), brief)
+	}
+	// One line about open sessions, not two: the summary carries doctor's restart line or
+	// install's notice, never both.
+	if strings.Contains(brief, "Remove it with") {
+		t.Errorf("the short summary says how to remove it twice:\n%s", brief)
+	}
+	if n := strings.Count(brief, "Next:"); n != 1 {
+		t.Errorf("the short summary has %d Next lines, want 1:\n%s", n, brief)
+	}
+	if n := len(regexp.MustCompile(`UNGOVERNED|NOT governed|all of them are governed|Restart `).FindAllString(brief, -1)); n > 1 {
+		t.Errorf("the short summary speaks about open sessions %d times, want once:\n%s", n, brief)
+	}
+
+	code, verbose, stderr := runReal(t, p, "install", "--verbose")
+	if code != 0 {
+		t.Fatalf("governor install --verbose: exit %d\nstdout: %s\nstderr: %s", code, verbose, stderr)
+	}
+	for _, want := range []string{
+		"--- governor calibrate ---", "Measuring this machine", "derived",
+		"--- governor doctor ---", "checks, ", "Remove it with: governor uninstall",
+		short(p.settings), short(p.hooks),
+	} {
+		if !strings.Contains(verbose, want) {
+			t.Errorf("install --verbose does not print %q:\n%s", want, verbose)
+		}
+	}
+	steps := regexp.MustCompile(`(?m)^(created|updated|unchanged|skipped)\s`).FindAllStringSubmatch(verbose, -1)
+	if len(steps) == 0 {
+		t.Fatalf("install --verbose printed no path lines:\n%s", verbose)
+	}
+	for _, s := range steps {
+		if s[1] != "unchanged" && s[1] != "skipped" {
+			t.Errorf("the second install reported a step %q, want every step unchanged:\n%s", s[1], verbose)
+		}
+	}
+}
+
+// GOV-B77 clause 3: the load probe is announced before it runs, whatever the mode. The probe
+// is staged, so this costs no load; what is under test is the line before it.
+func TestInstallAnnouncesTheProbeInBothModes(t *testing.T) {
+	for _, mode := range [][]string{nil, {"--verbose"}} {
+		name := "short"
+		if mode != nil {
+			name = "verbose"
+		}
+		t.Run(name, func(t *testing.T) {
+			p := stagedHome(t)
+			stageProbe(t, 7.9)
+			code, out, errOut := governor(t, append([]string{"install", "--no-daemon"}, mode...)...)
+			if code != 0 {
+				t.Fatalf("governor install: exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+			}
+			// The probe declines on a machine already past ProbeSkipAbove, which a shared CI
+			// runner can be, and then there is nothing to announce. The short summary hides the
+			// report that says so, so the reason is read from the provenance install wrote.
+			_, _, from := readCalibrated(t, filepath.Join(p.state, config.File))
+			skipIfProbeSkipped(t, from)
+			if !strings.Contains(out, "measuring what") || !strings.Contains(out, "full load") {
+				t.Errorf("install did not announce the load probe:\n%s", out)
+			}
+		})
+	}
 }
 
 // Every command doctor names as a fix is a command this binary actually has.
@@ -1761,7 +1869,7 @@ func TestInstallWrapsTheUsersStatusLine(t *testing.T) {
 	mkdirAll(t, filepath.Dir(p.settings))
 	writeFileT(t, p.settings, theirStatusLine)
 
-	out := installOK(t)
+	out := installOK(t, "--verbose")
 
 	sl := installedStatusLine(t, p)
 	cmd, _ := sl["command"].(string)
@@ -1786,7 +1894,7 @@ func TestNoStatuslineLeavesTheKeyAlone(t *testing.T) {
 		}
 		before := snapshot(t, p.home)
 
-		out := installOK(t, "--no-statusline")
+		out := installOK(t, "--no-statusline", "--verbose")
 		if !strings.Contains(out, "--no-statusline") {
 			t.Errorf("install did not report the statusLine as left alone:\n%s", out)
 		}
@@ -1815,7 +1923,7 @@ func TestUpgradeRewrapsAStatusLineAnOlderInstallReplaced(t *testing.T) {
 	settings["statusLine"] = statusLineSetting(p.binary)
 	writeJSON(t, p.settings, settings)
 
-	out := installOK(t)
+	out := installOK(t, "--verbose")
 	cmd, _ := installedStatusLine(t, p)["command"].(string)
 	if !strings.HasSuffix(cmd, " statusline --wrap '~/bin/my-own-statusline.sh'") {
 		t.Errorf("upgrade left statusLine %q, want theirs wrapped back in", cmd)
@@ -1878,7 +1986,7 @@ func TestInstallReplacesAStatusLineItCannotWrap(t *testing.T) {
 	mkdirAll(t, filepath.Dir(p.settings))
 	writeFileT(t, p.settings, execForm)
 
-	out := installOK(t)
+	out := installOK(t, "--verbose")
 	if cmd, _ := installedStatusLine(t, p)["command"].(string); cmd != p.binary+" statusline" {
 		t.Errorf("statusLine command is %q, want the governor's plain line", cmd)
 	}

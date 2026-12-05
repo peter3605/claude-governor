@@ -76,7 +76,7 @@ func TestInstallDoesNotShadowAGovernorAlreadyOnPath(t *testing.T) {
 	mkdirAll(t, filepath.Dir(p.link))
 	brew := onPath(t, p, "")
 
-	out := installOK(t)
+	out := installOK(t, "--verbose")
 	if _, err := os.Lstat(p.link); err == nil {
 		t.Fatalf("install wrote %s although %s is already on PATH\n%s", p.link, brew, out)
 	}
@@ -111,7 +111,7 @@ func TestABrewInstallRetiresTheLinkThatShadowedIt(t *testing.T) {
 		t.Fatalf("--dry-run removed the link: %v", err)
 	}
 
-	out := installOK(t)
+	out := installOK(t, "--verbose")
 	if _, err := os.Lstat(p.link); err == nil {
 		t.Fatalf("install left the link that shadows %s\n%s", brew, out)
 	}

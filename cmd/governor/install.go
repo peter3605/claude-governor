@@ -441,8 +441,19 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 	noDaemon := fs.Bool("no-daemon", false, "install the files but do not start the daemon")
 	noProbe := fs.Bool("no-probe", false, "calibrate without the load probe; b_max keeps its stored value")
 	noStatusline := fs.Bool("no-statusline", false, "leave settings.json's statusLine alone; embed `governor statusline` in your own instead")
+	verbose := fs.Bool("verbose", false, "print every path touched, the calibration report and the full doctor report")
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+	// detail is where everything only --verbose prints goes (GOV-B77). A successful install
+	// used to print every path, a calibration report and a full doctor report: forty-odd lines
+	// in which the one instruction that mattered, restart your open sessions, was easy to
+	// miss. The default is now a summary read in one look. Errors still go to stderr in full,
+	// the probe is still announced before it runs, and doctor's warnings and failures are
+	// printed whatever the mode. --dry-run always prints the full list: it is what it is for.
+	detail := io.Writer(io.Discard)
+	if *verbose {
+		detail = stdout
 	}
 
 	p, err := resolvePaths()
@@ -591,12 +602,14 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	in.report(stdout, "")
+	in.report(detail, "")
 
 	if *noDaemon {
-		fmt.Fprintln(stdout, "\ndaemon not started (--no-daemon)")
+		fmt.Fprintln(detail, "\ndaemon not started (--no-daemon)")
 	} else {
-		startDaemon(p, in.binaryReplaced, stdout, stderr)
+		// A daemon that would not start is not hidden by this: doctor's daemon check fails on
+		// it, and failures print in either mode.
+		startDaemon(p, in.binaryReplaced, detail, stderr)
 	}
 
 	// CALIBRATE BEFORE DOCTOR, NOT AFTER, so that the verification at the end of install sees
@@ -604,29 +617,47 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 	// that touches the machine, which is what "runs automatically at the end of install"
 	// means: every file is in place and the daemon is up, so a calibration measuring this
 	// host measures the machine as the governor will actually find it.
-	calibrateDuringInstall(*noProbe, stdout, stderr)
+	calibrateDuringInstall(*noProbe, stdout, detail, stderr)
 	if !*noDaemon {
 		// The daemon above loaded whatever config was on disk BEFORE that calibration. Before
 		// GOV-44 it read the file only at startup, so every install left it serving the
 		// previous calibration — on 2026-10-31, run-queue cut 4.81 with 5.02 on disk. It now
 		// reloads on its next tick; this confirms it did before doctor looks.
-		refreshDaemonConfig(p, stdout, stderr)
+		refreshDaemonConfig(p, detail, stderr)
 	}
 
-	fmt.Fprintln(stdout, "\nRemove it with: governor uninstall")
 	// The hooks are read when a session starts, so a session already running is not
 	// governed yet. Saying so is the difference between "it does not work" and "restart".
+	//
+	// In the short summary this line and doctor's restart line would say the same thing
+	// twice, so only one of them is printed: doctor's, which names the sessions it found
+	// ungoverned, whenever doctor runs; this one under --no-daemon, where doctor does not.
 	hist, _ := readHookHistory(p.state)
-	fmt.Fprintln(stdout, openSessionsNoticeFrom(hist, gateHooksInstalledAt(), signals.LiveSessions))
+	notice := openSessionsNoticeFrom(hist, gateHooksInstalledAt(), signals.LiveSessions)
+
+	if *verbose {
+		fmt.Fprintln(stdout, "\nRemove it with: governor uninstall")
+		fmt.Fprintln(stdout, notice)
+	}
 
 	if *noDaemon {
 		// Not verified, and saying so beats printing a report whose daemon-dependent
 		// checks were always going to fail. --no-daemon asks for half an install on
 		// purpose, and doctor cannot tell that apart from a broken one.
+		if *verbose {
+			fmt.Fprintln(stdout, "\nNot verified, because the daemon was not started. Check it with: governor doctor")
+			return 0
+		}
+		fmt.Fprintf(stdout, "\ngovernor %s installed. The daemon was not started (--no-daemon).\n", binaryVersion)
+		fmt.Fprintln(stdout, notice)
 		fmt.Fprintln(stdout, "\nNot verified, because the daemon was not started. Check it with: governor doctor")
+		fmt.Fprintln(stdout, "Remove it with: governor uninstall")
 		return 0
 	}
-	return verifyInstall(stdout, stderr)
+	if *verbose {
+		return verifyInstall(stdout, stderr)
+	}
+	return verifyInstallShort(stdout, notice)
 }
 
 // calibrateDuringInstall measures this host and writes its constants, as part of install.
@@ -642,14 +673,18 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 // story's trap is explicit that an installer which pegs someone's CPU without warning is a bad
 // first impression. `calibrate` announces the probe itself as well; this line is what explains
 // why an install is suddenly busy.
-func calibrateDuringInstall(noProbe bool, stdout, stderr io.Writer) {
-	fmt.Fprintln(stdout, "\n--- governor calibrate ---")
+//
+// THE ANNOUNCEMENT IS PRINTED IN BOTH MODES (GOV-B77). Only the report after it is --verbose:
+// the banner and calibrate's own line before the probe go to stdout whatever detail is.
+func calibrateDuringInstall(noProbe bool, stdout, detail, stderr io.Writer) {
+	fmt.Fprintln(stdout)
+	fmt.Fprintln(detail, "--- governor calibrate ---")
 	fmt.Fprintln(stdout, "Measuring this machine so its limits come from your hardware, not from ours.")
 	var args []string
 	if noProbe {
 		args = []string{"--no-probe"}
 	}
-	calibrateCommand(args, stdout, stderr, false, true)
+	calibrateCommand(args, stdout, detail, stderr, false, true)
 }
 
 // verifyInstall ends the install by running doctor and printing its findings (GOV-22).
@@ -703,6 +738,80 @@ func verifyInstall(stdout, stderr io.Writer) int {
 	fmt.Fprintln(stdout, "\nThe files are installed, but this machine is not governing anything yet.")
 	fmt.Fprintln(stdout, "Fix what is named above, then run: governor doctor")
 	return code
+}
+
+// verifyInstallShort is verifyInstall for the default summary (GOV-B77): the same diagnosis
+// and the same exit code, printed as what a person reads in one look.
+//
+// Passing checks are not printed. Anything that needs a person is, in doctor's own format and
+// with its fix: a warning, a check that could not verify, and above all a failure, which is
+// why a broken install needs no --verbose to be diagnosed. The sessions finding that
+// acceptSessionsOpenBeforeInstall turned into a warning is left out of that list, because the
+// Next line names the same sessions with the same fix, and saying it twice is the noise this
+// story exists to remove. notice is install's open-sessions line, printed as Next only when
+// doctor named nothing to restart, so the summary carries one of the two and never both.
+func verifyInstallShort(stdout io.Writer, notice string) int {
+	d := &diagnosis{}
+	d.run()
+	open := d.acceptSessionsOpenBeforeInstall()
+	code := d.report(io.Discard)
+	// Unverified checks are named on one line rather than printed in full: on a fresh install
+	// the spawn check is always one of them (GOV-30), so in full they would be the same lines
+	// on every install, and doctor prints each with its reason. Warnings and failures print
+	// in full.
+	var problems []finding
+	var unconfirmed []string
+	for _, f := range d.findings {
+		switch {
+		case len(open) > 0 && f.name == "sessions":
+		case f.state == unverified:
+			unconfirmed = append(unconfirmed, f.name)
+		case f.state == warn || f.state == fail:
+			problems = append(problems, f)
+		}
+	}
+	printProblems := func() {
+		if len(problems) > 0 {
+			fmt.Fprintln(stdout)
+			for _, f := range problems {
+				printFinding(stdout, f)
+			}
+		}
+		if len(unconfirmed) > 0 {
+			fmt.Fprintf(stdout, "\nNot confirmed yet: %s. That is normal on a fresh install;\n"+
+				"governor doctor says what each is waiting for.\n", joinClauses(unconfirmed))
+		}
+	}
+	if code != 0 && code != doctorExitUnverified {
+		fmt.Fprintf(stdout, "\ngovernor %s: the files are installed, but this machine is not governing anything yet.\n", binaryVersion)
+		printProblems()
+		fmt.Fprintln(stdout, "\nFix what is named above, then run: governor doctor")
+		fmt.Fprintln(stdout, "Remove it with: governor uninstall")
+		fmt.Fprintln(stdout, "Every check and every path touched: governor install --verbose")
+		return code
+	}
+	fmt.Fprintf(stdout, "\ngovernor %s installed.\n", binaryVersion)
+	printProblems()
+	fmt.Fprintln(stdout)
+	if len(open) > 0 {
+		// Counted as well as named, so two sessions in one directory still read as two.
+		who := pluralSessions(open)
+		if len(open) > 1 {
+			who = fmt.Sprintf("the %d%s", len(open), strings.TrimPrefix(who, "the"))
+		}
+		fmt.Fprintf(stdout, "Next:     restart %s to govern %s (hooks load when a session starts).\n",
+			who, pronounFor(open))
+	} else {
+		// doctor named no session to restart, which is not the same as every session being
+		// governed: on a host with no session registry it cannot see them at all. The notice
+		// is then the one source with something to say, so it is the one printed.
+		fmt.Fprintln(stdout, "Next:     "+strings.ReplaceAll(notice, "\n", "\n          "))
+	}
+	fmt.Fprintln(stdout, "Check:    governor doctor")
+	fmt.Fprintln(stdout, "Remove:   governor uninstall")
+	fmt.Fprintln(stdout, "Details:  governor install --verbose lists every path touched and both reports")
+	// A check that could not verify is not a failed install (GOV-30): exit 0, as verifyInstall.
+	return 0
 }
 
 // acceptSessionsOpenBeforeInstall restates the sessions check's failure as a warning when

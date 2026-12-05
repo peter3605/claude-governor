@@ -245,7 +245,7 @@ func TestInstallLeavesTheDaemonOnTheConfigItWrote(t *testing.T) {
 // cut are written — but does not put the machine under load (GOV-B24).
 func TestInstallNoProbeSkipsTheLoadProbe(t *testing.T) {
 	p := stagedHome(t)
-	out := installOK(t)
+	out := installOK(t, "--verbose")
 	if strings.Contains(out, "measuring what") {
 		t.Errorf("install --no-probe ran the load probe:\n%s", out)
 	}

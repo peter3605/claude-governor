@@ -299,7 +299,7 @@ func TestOnlyABrewInstallLeavesAnUpgradeSourceAndTheLastInstallWins(t *testing.T
 
 	// A second, identical install is a no-op (CLAUDE.md: install is idempotent).
 	before, _ := os.ReadFile(record)
-	if code, out, _ := execGovernor(t, brew, p, "install", "--no-daemon", "--no-probe", "--no-statusline"); code != 0 ||
+	if code, out, _ := execGovernor(t, brew, p, "install", "--no-daemon", "--no-probe", "--no-statusline", "--verbose"); code != 0 ||
 		!strings.Contains(out, "unchanged") {
 		t.Fatalf("second install: exit %d\n%s", code, out)
 	}
