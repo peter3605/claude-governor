@@ -683,6 +683,30 @@ func joinClauses(c []string) string {
 	}
 }
 
+// printFinding prints one finding and, under it, its fix: always for a failure, and for a
+// warning or an unverified check when it has one. install's short summary prints the findings
+// that need a person through this too (GOV-B77), so the two cannot drift apart in format.
+func printFinding(w io.Writer, f finding) {
+	fmt.Fprintf(w, "%-*s  %-8s  %s\n", stateColumn, f.state.label(), f.name, f.detail)
+	fix := f.fix
+	switch f.state {
+	case warn, unverified:
+		if fix == "" {
+			return
+		}
+	case fail:
+		if fix == "" {
+			// Belt and braces on the one rule this command exists to keep. A failure with
+			// no fix is the describing-not-diagnosing bug, and it is far better to say so
+			// on the spot than to ship a check that quietly stops earning its keep.
+			fix = "no fix recorded for this check — that is a bug in governor doctor"
+		}
+	default:
+		return
+	}
+	fmt.Fprintf(w, "%*s%-8s  %s\n", fixIndent, "", "fix", fix)
+}
+
 // report prints the findings and returns the process exit code.
 //
 // Non-zero if any check failed, per GOV-20's acceptance criterion. It is 1 rather than
@@ -700,34 +724,19 @@ func (d *diagnosis) report(stdout io.Writer) int {
 			// the first time, so the arithmetic now has to be right in a case it never met.
 			skipped++
 		}
-		fmt.Fprintf(stdout, "%-*s  %-8s  %s\n", stateColumn, f.state.label(), f.name, f.detail)
+		printFinding(stdout, f)
 		// A warning carries a fix too — it is something a person can act on — but it is not
 		// a failure, so it neither counts toward the failure total nor changes the exit code.
 		// An unverified check is the same shape: it is worth acting on (the fix is usually
 		// what would let it verify) without being a defect.
-		if f.state == warn || f.state == unverified {
-			if f.state == warn {
-				warned++
-			} else {
-				unknowns++
-			}
-			if f.fix != "" {
-				fmt.Fprintf(stdout, "%*s%-8s  %s\n", fixIndent, "", "fix", f.fix)
-			}
-			continue
+		switch f.state {
+		case warn:
+			warned++
+		case unverified:
+			unknowns++
+		case fail:
+			failed++
 		}
-		if f.state != fail {
-			continue
-		}
-		failed++
-		fix := f.fix
-		if fix == "" {
-			// Belt and braces on the one rule this command exists to keep. A failure with
-			// no fix is the describing-not-diagnosing bug, and it is far better to say so
-			// on the spot than to ship a check that quietly stops earning its keep.
-			fix = "no fix recorded for this check — that is a bug in governor doctor"
-		}
-		fmt.Fprintf(stdout, "%*s%-8s  %s\n", fixIndent, "", "fix", fix)
 	}
 	// The clauses the summary needs beyond the headline, in the order they read best. The
 	// count is kept apart from the phrase because the two branches below word them

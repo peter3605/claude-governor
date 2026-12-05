@@ -218,7 +218,7 @@ func TestInstallReplacesADaemonOfAnotherBuildWhoseBinaryIsAlreadyCurrent(t *test
 		t.Fatalf("read daemon pid: %v", err)
 	}
 
-	code, out, errOut := runReal(t, p, "install")
+	code, out, errOut := runReal(t, p, "install", "--verbose")
 	if code != 0 {
 		t.Fatalf("re-install: exit %d\n%s\n%s", code, out, errOut)
 	}

@@ -133,7 +133,11 @@ and hands off to `governor
 install`, which writes the plugin, merges a `statusLine` key into `~/.claude/settings.json`
 after backing it up, and starts the daemon. A status line you already have is kept: it runs
 first and the governor's line goes under it (`--no-statusline` leaves the key alone; see
-[the guide](docs/guide.md#reading-the-status-line)). It prints every path it touched. **Claude Code binds
+[the guide](docs/guide.md#reading-the-status-line)). It ends with a short summary: the version
+installed, what to do next, and how to check and remove it, with any warning or failing check
+printed in full. `--verbose` also prints every path it touched, the calibration report and the
+full `governor doctor` report; from the one-liner that is
+`curl -fsSL https://github.com/peter3605/claude-governor/releases/latest/download/install.sh | sh -s -- --verbose`. **Claude Code binds
 hooks when a session starts, so every session you already have open stays ungoverned until you
 restart it** — install names them and still exits 0, since they are not a fault in the install,
 and `governor doctor` fails while any of them is still running.

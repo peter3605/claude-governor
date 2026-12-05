@@ -290,7 +290,7 @@ func TestInstallReplacesADaemonOfAnotherVersion(t *testing.T) {
 	// The upgrade. A different version stamp is also different bytes, so this exercises the
 	// digest signal; the interrogation signal has its own test below.
 	upgraded := governorStampedAs(t, "9.9.9-upgrade")
-	code, out, errOut := runRealBinary(t, upgraded, p, "install")
+	code, out, errOut := runRealBinary(t, upgraded, p, "install", "--verbose")
 	if code != 0 {
 		t.Fatalf("upgrade install: exit %d\n%s\n%s", code, out, errOut)
 	}
@@ -343,7 +343,7 @@ func TestInstallReplacesAStaleDaemonWhoseBinaryIsAlreadyCurrent(t *testing.T) {
 		t.Fatalf("staging failed: the daemon reports %q, want the stale %q", v, "0.0.1-stale")
 	}
 
-	code, out, errOut := runReal(t, p, "install")
+	code, out, errOut := runReal(t, p, "install", "--verbose")
 	if code != 0 {
 		t.Fatalf("re-install: exit %d\n%s\n%s", code, out, errOut)
 	}
@@ -384,7 +384,7 @@ func TestInstallReplacesADaemonOfTheSameVersionButDifferentBytes(t *testing.T) {
 	}
 
 	rebuilt := governorRebuilt(t)
-	code, out, errOut := runRealBinary(t, rebuilt, p, "install")
+	code, out, errOut := runRealBinary(t, rebuilt, p, "install", "--verbose")
 	if code != 0 {
 		t.Fatalf("re-install of a rebuilt binary: exit %d\n%s\n%s", code, out, errOut)
 	}

@@ -3655,13 +3655,28 @@ being asked of them is to run a hook on every `Bash` call and every subagent spa
 | Command | Does |
 |---|---|
 | `install.sh` | curl-able bootstrap: detect OS/arch, fetch the matching binary and the same release's `checksums.txt`, refuse a binary whose sha256 is not the listed one, hand off to `governor install` |
-| `governor install` | write the plugin (manifest, hooks, binary), merge the statusline into settings (after backup), start the daemon, print exactly what it touched, then run `doctor` and exit non-zero if it fails |
+| `governor install` | write the plugin (manifest, hooks, binary), merge the statusline into settings (after backup), start the daemon, then run `doctor` and exit non-zero if it fails. By default it ends on a short summary (below); with `--verbose` it prints exactly what it touched, the calibration report and doctor's full report |
 | `governor uninstall` | reverse all of it, restore the settings backup, stop the daemon, remove state on `--purge` |
 | `governor plugin-path` | print the installed plugin tree and exit 0, or exit non-zero with nothing on stdout when there is none. It is what the marketplace entry runs (below); it stats two files and does nothing else, because Claude Code runs it on every session start |
 | `governor doctor` | daemon reachable? hooks registered? matcher matches the real tool name? **are the sessions running right now actually governed?** binary and plugin versions agree? config schema current? each failure names its fix. `--report` prints the same checks inside one block that is safe to paste into a public issue (GOV-40, below) |
 | `governor calibrate` | measure cores, performance cores, RAM, this host's ambient run queue and a short load probe; write the run-queue cut threshold and B_max for *this* machine, with a provenance note |
 | `governor version` | binary version, protocol version, config schema version |
 | `governor limit N` / `pause` / `resume` / `boost` | the manual overrides of §9.1, each expiring on its own |
+
+**`install` prints a summary by default, and `--verbose` prints everything (GOV-B77).** A
+successful install used to print every path with created, updated or unchanged, then the
+calibration report, then all twenty-odd doctor checks, and the one instruction that mattered,
+restart the sessions already open, came at the end of forty lines. The default now ends on a
+summary read in one look: the version installed; `Next:`, the sessions to restart, counted and
+named (doctor's list from GOV-B70, or install's open-sessions line when doctor names none, never
+both); `Check: governor doctor`; `Remove: governor uninstall`. What a person must see is printed
+in either mode: errors on stderr, the load probe's announcement before it runs, and every doctor
+finding that is a warning or a failure, with its fix line, so a failing install needs no flag to
+be diagnosed. Checks that could not verify are named on one line, since on a fresh install the
+spawn check always is one. **"Print exactly what it touched" is a promise of `--verbose`**, which
+prints what install printed before this change; the paths themselves are the ones §13.3 lists,
+and `--dry-run` always prints the full list, because the list is what it is for. `install.sh`
+passes its arguments through, so the one-liner takes the flag as `| sh -s -- --verbose`.
 
 **`install.sh` runs nothing it has not checked (GOV-B74).** It downloads `checksums.txt` from
 the release the binary came from, through the same `GOVERNOR_BASE_URL`, and compares the binary's

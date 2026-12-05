@@ -108,7 +108,7 @@ func TestInstallRemovesThePluginTreeFromBeforeTheRename(t *testing.T) {
 		t.Fatalf("--dry-run removed the old tree: %v", err)
 	}
 
-	out := installOK(t)
+	out := installOK(t, "--verbose")
 	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
 		t.Errorf("install left the pre-rename tree at %s", legacy)
 	}

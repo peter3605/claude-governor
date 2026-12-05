@@ -218,7 +218,7 @@ func TestAManualCalibrateReplacesALearnedCutAndInstallKeepsIt(t *testing.T) {
 
 	writeConfig(t, path, learned)
 	var stdout, stderr bytes.Buffer
-	if code := calibrateCommand([]string{"--no-probe"}, &stdout, &stderr, false, true); code != 0 {
+	if code := calibrateCommand([]string{"--no-probe"}, &stdout, &stdout, &stderr, false, true); code != 0 {
 		t.Fatalf("install's calibrate exit %d: %s", code, stderr.String())
 	}
 	if c := loadConfig(t, path); c.RunQueueMax != 4.71 || !c.CutLearned() || c.LearnedFrom != "learned by the daemon" {

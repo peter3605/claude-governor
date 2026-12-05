@@ -711,3 +711,93 @@ func TestInstallDoesNotExcuseAHookThatNeverArrived(t *testing.T) {
 		t.Errorf("detail does not say what went wrong: %q", f.detail)
 	}
 }
+
+// verifyShort is verify for install's default summary (GOV-B77). notice stands in for
+// install's open-sessions line, so a test can tell which of the two the summary printed.
+func verifyShort(t *testing.T, notice string) (int, string) {
+	t.Helper()
+	var stdout bytes.Buffer
+	code := verifyInstallShort(&stdout, notice)
+	return code, stdout.String()
+}
+
+const noticeSentinel = "NOTICE: install's own open-sessions line"
+
+// GOV-B77 clause 1: the short summary says what to do next, counting and naming the sessions
+// to restart, and says it once. The sessions warning B70 makes would repeat the Next line word
+// for word, so it is left out, and install's notice is not printed beside doctor's list.
+func TestShortInstallSummaryNamesTheSessionsToRestartOnce(t *testing.T) {
+	stageWorkingInstall(t)
+	t.Setenv(transport.EndpointEnv, machineWith(t, measuredMachine(),
+		measuredHooksInstalled, measuredDaemonStarted, ids(measuredGoverned)))
+
+	code, out := verifyShort(t, noticeSentinel)
+	if code != 0 {
+		t.Fatalf("install exited %d with only pre-install sessions ungoverned, want 0:\n%s", code, out)
+	}
+	next := ""
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(l, "Next:") {
+			next = l
+		}
+	}
+	if !strings.Contains(next, "restart the 4 Claude Code sessions in") {
+		t.Errorf("Next does not count the sessions to restart: %q\n%s", next, out)
+	}
+	for _, repo := range []string{"nightcrew", "muncheez", "concertFinder", "budgetr"} {
+		if !strings.Contains(next, repo) {
+			t.Errorf("Next does not name %s: %q", repo, next)
+		}
+		if n := strings.Count(out, repo); n != 1 {
+			t.Errorf("%s is named %d times, want once:\n%s", repo, n, out)
+		}
+	}
+	if strings.Contains(out, "sessions  ") || strings.Contains(out, noticeSentinel) {
+		t.Errorf("the summary says what to restart in more than one place:\n%s", out)
+	}
+	for _, want := range []string{"installed.", "Check:    governor doctor", "Remove:   governor uninstall"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the summary does not say %q:\n%s", want, out)
+		}
+	}
+}
+
+// When doctor names nothing to restart, install's notice is the one line about open sessions.
+func TestShortInstallSummaryFallsBackToTheNotice(t *testing.T) {
+	stageWorkingInstall(t)
+	// Every live session registered: nothing for doctor to name.
+	t.Setenv(transport.EndpointEnv, machineWith(t, measuredMachine(),
+		measuredHooksInstalled, measuredDaemonStarted, ids(measuredMachine())))
+
+	code, out := verifyShort(t, noticeSentinel)
+	if code != 0 {
+		t.Fatalf("install exited %d on a governed machine:\n%s", code, out)
+	}
+	if !strings.Contains(out, "Next:     "+noticeSentinel) {
+		t.Errorf("with nothing for doctor to name, Next is not install's notice:\n%s", out)
+	}
+}
+
+// GOV-B77 clause 4: a failing install prints its failing check and the fix without --verbose,
+// and the warnings beside it in full too.
+func TestShortInstallSummaryPrintsAFailureWithItsFix(t *testing.T) {
+	w := stageWorkingInstall(t)
+	t.Setenv(transport.EndpointEnv, machineWith(t, measuredMachine(),
+		measuredHooksInstalled, measuredDaemonStarted, ids(measuredGoverned)))
+	w.writeConfig(fmt.Sprintf(`{"schema": %d}`, configSchemaVersion+1))
+
+	code, out := verifyShort(t, noticeSentinel)
+	if code == 0 {
+		t.Fatalf("install exited 0 with a config it cannot read:\n%s", out)
+	}
+	found := parseReport(t, out, "")
+	if f := want(t, found, "config", "FAIL", out); f.fix == "" {
+		t.Errorf("the failing check has no fix line:\n%s", out)
+	}
+	if !strings.Contains(out, "not governing anything") {
+		t.Errorf("a broken install was not reported as one:\n%s", out)
+	}
+	if strings.Contains(out, "ok       ") {
+		t.Errorf("the short summary printed passing checks:\n%s", out)
+	}
+}
