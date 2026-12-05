@@ -4250,7 +4250,10 @@ saw this export read 9 to 22 while the account was at 25, and lagged it by up to
 `used_pct` keeps the file's value, an older `resets_at` keeps the file's window, a newer one
 replaces it, and a window the capture lacks or sends as `null` is kept while its `resets_at` is in
 the future. A `resets_at` further ahead than the window's length (5 h, or 7 days) plus 60 s is not
-real and is ignored. Freshness is never judged by `captured_at`, which a stale session stamps fresh.
+real and is ignored; exactly that length plus 60 s is still possible. That bound is the only
+exception to "older keeps the file's window": an older `resets_at` that is still in the future is
+not taken for an account switch, because idle sessions on the old account keep re-sending theirs and
+the window would flip back and forth. Freshness is never judged by `captured_at`, which a stale session stamps fresh.
 The 30 s rule compares the merged object with the file, so a stale session's write usually changes
 nothing and is skipped. Read, merge and rename are not atomic across sessions, and take no lock: a
 value lost to that race returns with the next fresh capture, and readers already treat a lower value

@@ -270,8 +270,13 @@ func mergeRateLimits(have *rateLimitsExport, capture rateLimits, now time.Time) 
 		if c != nil && !plausible(name, c) {
 			c, sent = nil, false
 		}
+		// The bound is the only thing that removes a file window before it is compared with a
+		// capture. An older resets_at, even one still in the future, never replaces the file's
+		// window: idle sessions on another account keep re-sending theirs, and the window would
+		// flip back and forth (GOV-B80's 2026-12-05 trap). Whether a window has passed matters
+		// only when the capture lacks it.
 		f := file[name]
-		if f != nil && (!plausible(name, f) || f.ResetsAt <= nowS) {
+		if f != nil && !plausible(name, f) {
 			f = nil
 		}
 		switch {
@@ -279,7 +284,7 @@ func mergeRateLimits(have *rateLimitsExport, capture rateLimits, now time.Time) 
 			out.Windows[name] = &rateWindow{UsedPct: f.UsedPct, ResetsAt: f.ResetsAt}
 		case c != nil:
 			out.Windows[name] = &rateWindow{UsedPct: c.UsedPct, ResetsAt: c.ResetsAt}
-		case f != nil:
+		case f != nil && f.ResetsAt > nowS:
 			out.Windows[name] = &rateWindow{UsedPct: f.UsedPct, ResetsAt: f.ResetsAt}
 		case sent:
 			out.Windows[name] = nil
