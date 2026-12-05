@@ -1,9 +1,9 @@
 # Contributing to claude-governor
 
 This is the maintainer's guide: how to build the binary, run the tests, measure Claude Code's
-hook surface, and cut a release. It is written for whoever does those things next, a
-contributor or a future maintainer, and it assumes nothing that lives outside this
-repository.
+hook surface, trace a machine before governing it, and cut a release. It is written for
+whoever does those things next, a contributor or a future maintainer, and it assumes nothing
+that lives outside this repository.
 
 Read [`docs/design.md`](docs/design.md) before changing code. It is the contract: the
 invariants, the wire protocol, and (in [§10](docs/design.md#10-hook-surface--confirmed)) the
@@ -241,6 +241,33 @@ The method, from [hook-surface.md §0](docs/hook-surface.md#0-provenance) and
   104 bytes. A `mktemp -d` under `$TMPDIR` can exceed that; `/tmp/h.XXXXXX` does not.
 - **Include a control.** A matcher result means nothing unless you also show it *not* firing
   for a tool it should not match.
+
+---
+
+## Phase 0: tracing a machine before governing it
+
+Before anything is governed, the machine is measured, so that the thresholds and the ceiling
+come from traces rather than from a number that felt about right on one laptop.
+
+```sh
+make build
+governor trace install      # merges three hooks into ~/.claude/settings.json, after a backup
+governor trace status       # where the log is, and whether the sampler is up
+governor trace uninstall    # removes them again, restoring the original bytes
+```
+
+That installs a `SubagentStart`/`SubagentStop` hook that records each subagent, and a
+`SessionStart` hook that lazily starts a 1 Hz sampler. Both append newline-delimited JSON to
+`~/.claude/governor/samples.jsonl`. Nothing gates, blocks or denies anything, the hooks exit 0
+whatever happens, and the sampler stops on its own once no session has been running for five
+minutes. The log is shared with the gate, which records every gated build there,
+and it rotates at 16 MiB keeping one older file. The sampler writes about 16 MB a day, so a
+Phase 0 run longer than a day or two should copy the file out as it goes.
+
+Each sample carries host CPU, load average, free memory and thermal state, plus the CPU of
+the `claude` process tree split two ways — the session processes alone, and those plus every
+descendant. The gap between the two is the point: it separates what the agents burn from what
+they launched.
 
 ---
 

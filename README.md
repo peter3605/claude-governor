@@ -1,36 +1,52 @@
 # claude-governor
 
-**[peter3605.github.io/claude-governor](https://peter3605.github.io/claude-governor/)** — what it does,
-the measurement that shows it working, and how to install it, on one page.
+**One budget for every Claude Code session on your machine:** each build and subagent asks a small
+daemon for room before it starts, so sessions fanning out at once stop dragging the whole laptop
+down together.
 
-Two promises come first, because what this asks of you is to run a hook on every subagent spawn
-and every build:
+```sh
+claude plugin marketplace add peter3605/claude-governor
+claude plugin install build-governor@claude-governor
+```
 
-**It fails open.** If the daemon is down, unreachable, slow, the wrong version, or anything else
-goes wrong, the spawn or build goes ahead ungoverned. A broken governor can never stall a
-session. Every hook has a hard deadline inside Claude Code's, and `TestGateFailsOpen` drives the
-gate through each failure shape it knows — no daemon, nobody listening on the socket, a connect
-or a reply that never comes, a connection closed mid-exchange, a garbled or truncated reply, an
-unknown protocol version, a malformed hook payload — and requires every one to let the work
-through.
+**What you will see.** The first session after installing says it is not governed yet, while the
+plugin downloads and checks its binary; the next one is. From then on a build the machine has no
+room for waits a few seconds until it does, and a subagent it has no room for is refused with the
+reason, so the model does that work itself. Add [the status line](#install) and your prompt shows
+the budget for the whole machine, across every session:
 
-**It comes out clean.** `governor uninstall` removes the plugin, stops the daemon, and puts your
-`settings.json` back byte for byte. A test installs into a scratch home, uninstalls, and fails on
-any difference in a digest of the whole directory; on every push the same check runs on clean
-Debian and Alpine containers, and on every release on a clean macOS machine, from the published
-download.
+`3/5 slots (1 yours) - cpu 61% - thermal ok`
+
+**Removing it:** `claude plugin uninstall build-governor@claude-governor`, and the daemon exits by
+itself within ten seconds. If you installed the binary instead, `governor uninstall`.
+
+**[peter3605.github.io/claude-governor](https://peter3605.github.io/claude-governor/)** — what it
+does, the measurement that shows it working, and every route in, on one page.
+
+Two promises, because what this asks of you is to run a hook on every subagent spawn and every
+build:
+
+**It fails open.** If the daemon is down, slow, the wrong version, or broken in any other way, the
+spawn or build goes ahead ungoverned. Every hook has a hard deadline inside Claude Code's own, so a
+broken governor can never stall a session ([how that is tested](docs/how-it-works.md#fail-open)).
+
+**It comes out clean.** Uninstalling removes the plugin, stops the daemon, and puts your
+`settings.json` back byte for byte. Every push and every release is held to that on clean machines
+([how](docs/how-it-works.md#install-routes)).
 
 **New here?** [The guide](docs/guide.md) covers living with it: the status line, what a refusal
 means, overrides, troubleshooting, uninstalling. [How it works](docs/how-it-works.md) is the
 ten-minute tour of the design. [`docs/`](docs/README.md) indexes everything else. Building,
-testing or releasing it yourself: [CONTRIBUTING.md](CONTRIBUTING.md).
+testing or releasing it yourself: [CONTRIBUTING.md](CONTRIBUTING.md), which also has
+[Phase 0](CONTRIBUTING.md#phase-0-tracing-a-machine-before-governing-it), tracing a machine
+before governing it.
 
 **Something wrong, or refused when it should not have been?** Run `governor doctor --report`
 and paste its output into [a new issue](https://github.com/peter3605/claude-governor/issues/new/choose).
 It is built to be safe to post in public: no paths into your files, no command text, no
 credentials.
 
-**What it is: a jobserver for Claude Code subagents.**
+## What it is: a jobserver for Claude Code subagents
 
 Run several Claude Code sessions at once on a laptop and they will happily saturate it —
 each one fans out into subagents and builds with no idea the others exist, and every session
@@ -221,27 +237,3 @@ make build
 ./bin/governor install
 ```
 
-## Phase 0
-
-Before anything is governed, the machine is measured, so that the thresholds and the ceiling
-come from traces rather than from a number that felt about right on one laptop.
-
-```sh
-make build
-governor trace install      # merges three hooks into ~/.claude/settings.json, after a backup
-governor trace status       # where the log is, and whether the sampler is up
-governor trace uninstall    # removes them again, restoring the original bytes
-```
-
-That installs a `SubagentStart`/`SubagentStop` hook that records each subagent, and a
-`SessionStart` hook that lazily starts a 1 Hz sampler. Both append newline-delimited JSON to
-`~/.claude/governor/samples.jsonl`. Nothing gates, blocks or denies anything, the hooks exit 0
-whatever happens, and the sampler stops on its own once no session has been running for five
-minutes. The log is shared with the gate, which records every gated build there,
-and it rotates at 16 MiB keeping one older file. The sampler writes about 16 MB a day, so a
-Phase 0 run longer than a day or two should copy the file out as it goes.
-
-Each sample carries host CPU, load average, free memory and thermal state, plus the CPU of
-the `claude` process tree split two ways — the session processes alone, and those plus every
-descendant. The gap between the two is the point: it separates what the agents burn from what
-they launched.
