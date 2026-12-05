@@ -3654,7 +3654,7 @@ being asked of them is to run a hook on every `Bash` call and every subagent spa
 
 | Command | Does |
 |---|---|
-| `install.sh` | curl-able bootstrap: detect OS/arch, fetch the matching binary, hand off to `governor install` |
+| `install.sh` | curl-able bootstrap: detect OS/arch, fetch the matching binary and the same release's `checksums.txt`, refuse a binary whose sha256 is not the listed one, hand off to `governor install` |
 | `governor install` | write the plugin (manifest, hooks, binary), merge the statusline into settings (after backup), start the daemon, print exactly what it touched, then run `doctor` and exit non-zero if it fails |
 | `governor uninstall` | reverse all of it, restore the settings backup, stop the daemon, remove state on `--purge` |
 | `governor plugin-path` | print the installed plugin tree and exit 0, or exit non-zero with nothing on stdout when there is none. It is what the marketplace entry runs (below); it stats two files and does nothing else, because Claude Code runs it on every session start |
@@ -3662,6 +3662,21 @@ being asked of them is to run a hook on every `Bash` call and every subagent spa
 | `governor calibrate` | measure cores, performance cores, RAM, this host's ambient run queue and a short load probe; write the run-queue cut threshold and B_max for *this* machine, with a provenance note |
 | `governor version` | binary version, protocol version, config schema version |
 | `governor limit N` / `pause` / `resume` / `boost` | the manual overrides of §9.1, each expiring on its own |
+
+**`install.sh` runs nothing it has not checked (GOV-B74).** It downloads `checksums.txt` from
+the release the binary came from, through the same `GOVERNOR_BASE_URL`, and compares the binary's
+sha256 (`sha256sum`, or `shasum -a 256` on macOS) with the listed one before it makes the file
+executable, so before even its own "does it run" check. A mismatch, a missing `checksums.txt`, a
+file with no line for the artefact, or a machine with neither hashing tool each stops it with one
+line saying which; with no hashing tool it says what to install. The documented one-liner
+fetches the script from `releases/latest/download/install.sh`, an asset of the release itself,
+so the script a stranger pipes into `sh` changes only when a release does. `release.yml` writes
+that release's tag into the asset's `VERSION` default, so the script, the binary and
+`checksums.txt` all belong to one release and no release landing between two downloads can mix
+them. The copy on `main` still works and still says `latest`; for it that race is accepted and
+named in the script: it fails as a checksum mismatch, never as a wrong binary run, and a rerun
+fixes it. The script itself is not in `checksums.txt`, since it is what reads that file; the
+README gives a download, read, then run form beside the pipe.
 
 **`doctor --report` is the bug report (GOV-40).** It prints one block holding everything a
 maintainer needs to diagnose a refusal without a follow-up question: version and install route,

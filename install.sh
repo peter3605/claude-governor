@@ -1,10 +1,10 @@
 #!/bin/sh
 # claude-governor bootstrap (design.md section 13.2).
 #
-#   curl -fsSL https://raw.githubusercontent.com/peter3605/claude-governor/main/install.sh | sh
+#   curl -fsSL https://github.com/peter3605/claude-governor/releases/latest/download/install.sh | sh
 #
-# Detects the OS and architecture, fetches the matching release binary, and hands off to
-# `governor install`, which does everything that touches the machine. This script deliberately
+# Detects the OS and architecture, fetches the matching release binary, checks it against the
+# release's checksums.txt, and hands off to `governor install`, which does everything that touches the machine. This script deliberately
 # knows almost nothing: it downloads one file and runs it. Every decision about what to write
 # and how to undo it lives in the binary, where it is tested — a shell script that also
 # edited settings.json would be a second implementation of the one thing that must not be got
@@ -18,6 +18,11 @@
 set -eu
 
 REPO="${GOVERNOR_REPO:-peter3605/claude-governor}"
+# The release to install. The copy of this file in the repository says latest; the copy
+# attached to each release has this line rewritten to that release's own tag by release.yml
+# (GOV-B74), so the documented one-liner fetches a script, a binary and a checksums.txt that all
+# belong to one release. KEEP THIS LINE'S SHAPE: release.yml rewrites it with sed and checks the
+# result.
 VERSION="${GOVERNOR_VERSION:-latest}"
 # Where releases are served from. Overridable for a mirror, a private fork, or a test that
 # needs to exercise this script without publishing a release to do it.
@@ -50,6 +55,22 @@ detect() {
 	echo "governor-$os-$arch"
 }
 
+# sha256 prints one file's digest. coreutils and busybox have sha256sum; macOS has shasum and
+# not sha256sum.
+sha256() {
+	if command -v sha256sum >/dev/null 2>&1; then
+		sha256sum "$1" | cut -d ' ' -f 1
+	elif command -v shasum >/dev/null 2>&1; then
+		shasum -a 256 "$1" | cut -d ' ' -f 1
+	else
+		return 1
+	fi
+}
+
+have_sha256() {
+	command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1
+}
+
 fetch() {
 	url=$1
 	out=$2
@@ -65,11 +86,21 @@ fetch() {
 main() {
 	artefact=$(detect)
 
+	# Asked before anything is downloaded: a binary that cannot be checked is not run, so
+	# there is no point fetching one.
+	have_sha256 || die "cannot verify the download: neither sha256sum nor shasum is installed. Install coreutils (sha256sum) or perl (shasum) and run this again."
+
 	if [ "$VERSION" = latest ]; then
-		url="$BASE_URL/latest/download/$artefact"
+		# THE RACE, NAMED. releases/latest is resolved by the server once per request, so a
+		# release published between the two downloads below pairs the new binary with the old
+		# checksums.txt, or the reverse. That fails as a checksum mismatch and never as a wrong
+		# binary run: rerunning fixes it. The script attached to a release has no race, because
+		# release.yml writes that release's tag into VERSION above.
+		release="$BASE_URL/latest/download"
 	else
-		url="$BASE_URL/download/$VERSION/$artefact"
+		release="$BASE_URL/download/$VERSION"
 	fi
+	url="$release/$artefact"
 
 	# A directory of our own, removed on the way out however this exits. The binary is NOT
 	# downloaded over any existing install: `governor install` is what puts it in place, and
@@ -82,6 +113,21 @@ main() {
 	echo "Downloading $artefact"
 	fetch "$url" "$tmp/governor" || die "download failed: $url"
 	[ -s "$tmp/governor" ] || die "downloaded an empty file from $url"
+
+	# The digest comes from the same release, through the same BASE_URL, as the binary
+	# (design.md section 13.2). It is checked BEFORE the binary is made executable or run:
+	# "does it run" below executes the download, so it must not see one that is not the
+	# release's.
+	# curl's own error is dropped here and the refusal below names the URL instead, so a
+	# release without the file is refused in one line rather than two.
+	fetch "$release/checksums.txt" "$tmp/checksums.txt" 2>/dev/null ||
+		die "could not download $release/checksums.txt, so the binary cannot be verified. Not running it."
+	expect=$(awk -v a="$artefact" '$2 == a || $2 == "*" a { print $1; exit }' "$tmp/checksums.txt")
+	[ -n "$expect" ] || die "checksums.txt in $release has no line for $artefact, so the binary cannot be verified. Not running it."
+	got=$(sha256 "$tmp/governor") || die "could not compute the sha256 of the download."
+	[ "$got" = "$expect" ] ||
+		die "checksum mismatch for $artefact: checksums.txt lists $expect, the download is $got. Not running it."
+	echo "Verified $artefact against checksums.txt"
 	chmod +x "$tmp/governor"
 
 	# Prove it runs before it is asked to install anything. A wrong architecture or a

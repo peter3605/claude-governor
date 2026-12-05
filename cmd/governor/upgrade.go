@@ -288,8 +288,9 @@ func (d *daemon) idleForUpgrade() (bool, string) {
 // governor upgrade
 // ---------------------------------------------------------------------------
 
-// installScriptURL is the documented one-liner's script (README, install.sh's own header).
-const installScriptURL = "https://raw.githubusercontent.com/peter3605/claude-governor/main/install.sh"
+// installScriptURL is the documented one-liner's script (README, install.sh's own header): the
+// latest release's own copy, pinned to that release (GOV-B74).
+const installScriptURL = "https://github.com/peter3605/claude-governor/releases/latest/download/install.sh"
 
 // installScriptEnv points `governor upgrade` at a local install script instead of fetching
 // installScriptURL. TEST SURFACE ONLY, for the same reason as upgradeWatchEnv.

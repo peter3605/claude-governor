@@ -341,24 +341,28 @@ gh run watch <run-id>
   version stamped from the tag (`governor version` prints `governor X.Y.Z`). darwin is built
   on `macos-latest` with cgo **on**; linux is built with cgo off, so it is static.
 - **`publish`** writes `checksums.txt` (sha256 of every binary), generates `governor.rb`
-  from that file with `tools/brewformula`, and attaches all of it to a GitHub release whose
-  body is the `notes` job's output. `install.sh` downloads from `releases/latest`, so from this moment the
-  release is live for anyone running the one-liner.
+  from that file with `tools/brewformula`, writes `install.sh` with this tag as its `VERSION`
+  default (GOV-B74), and attaches all of it to a GitHub release whose body is the `notes` job's
+  output. The one-liner fetches `releases/latest/download/install.sh`, so from this moment the
+  release is live for anyone running it.
 - **`clean-macos`** runs **after** `publish`, against the release as published. On a fresh
-  macOS runner with a fresh `HOME`, **`install.sh`, unmodified, fetched from the tag**,
-  installs from `releases/latest` and passes everything in
+  macOS runner with a fresh `HOME`, **the release's own `install.sh`, fetched from
+  `releases/latest/download` and checked to be pinned to this tag**, verifies the binary
+  against `checksums.txt` with macOS's `shasum`, installs it and passes everything in
   `scripts/clean-install-in-container.sh`: the exact §13.3 file set, `governor doctor`
   exiting 0 or 3 with exactly `sessions` and `spawn` unverified, a reinstall over a running
   install, **thermal is not `unknown`** (the release's darwin binary really was built with
-  cgo), and a byte-identical uninstall.
+  cgo), and a byte-identical uninstall. `scripts/installsh-refusals.sh` then serves a local
+  copy of the release with a mismatched `checksums.txt` and with none, and the same script
+  must refuse both and install nothing.
 - **`homebrew-macos`** also runs **after** `publish`, on its own fresh macOS runner. **The
   release's own `governor.rb`**, downloaded from this tag's release and placed in a throwaway
   local tap that the job trusts (`brew trust`, which current Homebrew requires before it will
   load a formula from a tap), passes `brew style` and `brew audit --strict`, installs, passes
   `brew test`, and the installed binary prints `governor X.Y.Z`.
 
-It needs the repository to be public, because it downloads from
-`raw.githubusercontent.com` and `releases/latest` exactly as a stranger would.
+It needs the repository to be public, because it downloads from `releases/latest` exactly as a
+stranger would.
 
 A failure in either `clean-macos` or `homebrew-macos` means the release is bad: go to step 6.
 (v0.1.2's `clean-macos` failed only because the job did not yet trust its throwaway tap. That
