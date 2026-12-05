@@ -258,3 +258,27 @@ func TestWrappedCacheIsBounded(t *testing.T) {
 		t.Errorf("left staging files: %v", left)
 	}
 }
+
+// A script that already calls `governor statusline` itself — the --no-statusline recipe — and is
+// then wrapped by an upgrade must not show the governor's line twice. The wrapper marks the
+// command's environment, and the nested call prints nothing.
+func TestWrappedScriptThatCallsTheGovernorShowsOneLine(t *testing.T) {
+	isolateState(t)
+	endpoint := wrapDaemon(t)
+	lines, _, stderr := runWrapped(t, endpoint,
+		wrapSpec{Command: `echo "mine ${` + wrappedEnv + `:-unset}"`}, sampleStatusLinePayload, time.Second)
+	want := []string{"mine 1", oursLine}
+	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
+		t.Errorf("printed %q, want %q: the command must see %s (stderr: %s)", lines, want, wrappedEnv, stderr)
+	}
+
+	t.Setenv(wrappedEnv, "1")
+	t.Setenv(transport.EndpointEnv, endpoint)
+	var stdout, errOut bytes.Buffer
+	if code := runStatusline(nil, &stdout, &errOut); code != 0 {
+		t.Errorf("nested statusline exit %d, want 0", code)
+	}
+	if stdout.Len() != 0 {
+		t.Errorf("nested statusline printed %q, want nothing: the wrapper prints the governor's line", stdout.String())
+	}
+}

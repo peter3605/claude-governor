@@ -196,6 +196,11 @@ func runStatusline(args []string, stdout, stderr io.Writer) int {
 	if w, ok := parseWrapArgs(args); ok {
 		return runWrappedStatusline(w, stdout, stderr)
 	}
+	// Inside a wrapped status line, the wrapper prints the governor's line, so this one prints
+	// nothing rather than a second copy (wrappedEnv).
+	if os.Getenv(wrappedEnv) != "" {
+		return 0
+	}
 	return statuslineCommand(os.Stdin, stdout, stderr, transport.Dial{}, statuslineBudget, terminalWidth())
 }
 
