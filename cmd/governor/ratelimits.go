@@ -22,7 +22,9 @@ import (
 // is the reader this was built for, but nothing here knows that: the file is a contract, and
 // headroom's docs/design.md §5.1 is its source of truth. Change the format there first.
 //
-// The governor does not render these figures, and does not read the file back.
+// The governor does not render these figures. It reads the file back only to merge with it
+// (GOV-B80, mergeRateLimits): every open session writes here, and an idle one keeps re-sending
+// the value it last received, so a plain overwrite would let a stale value replace a fresh one.
 
 // rateLimitsFile is the export, in the state directory beside the socket. It is listed in
 // design.md section 13.3, with its staging pattern in stateGlobs.
@@ -38,6 +40,23 @@ const rateLimitsVersion = 1
 // ten times a second. Thirty seconds keeps captured_at recent enough for headroom's 120 s
 // freshness band while making the steady state close to no writes at all.
 const rateLimitsFresh = 30 * time.Second
+
+// rateResetSkew is headroom's freshness.reset_skew_s: how far past a window's own length a
+// resets_at may lie before it is not real (headroom §5.1's reset-time bound).
+const rateResetSkew = 60 * time.Second
+
+// rateLimitsReadCap bounds the read-back. The export is a few hundred bytes; anything larger
+// is not one, and is overwritten rather than merged.
+const rateLimitsReadCap = 64 << 10
+
+// rateWindowLength is the longest a window can be from its reset: 5 h for five_hour, and 7 days
+// for seven_day and for any window this binary does not know (headroom §5.1).
+func rateWindowLength(name string) time.Duration {
+	if name == "five_hour" {
+		return 5 * time.Hour
+	}
+	return 7 * 24 * time.Hour
+}
 
 // rateWindow is one usage window as exported. Both numbers are float64 because the payload
 // sends integers today and nothing promises it always will; encoding/json writes a whole
@@ -148,14 +167,16 @@ func writeRateLimits(diag io.Writer, r rateLimits, now time.Time) {
 		fmt.Fprintf(diag, "governor statusline: no state directory at %s, not exporting rate limits\n", dir)
 		return
 	}
-	if unchangedAndFresh(path, r, now) {
+	have, mtime := readRateLimits(path)
+	merged := mergeRateLimits(have, r, now)
+	if unchangedAndFresh(have, mtime, merged, now) {
 		return
 	}
 	export := rateLimitsExport{
 		V:          rateLimitsVersion,
 		Writer:     "governor",
 		CapturedAt: math.Round(float64(now.UnixNano())/1e6) / 1e3,
-		rateLimits: r,
+		rateLimits: merged,
 	}
 	raw, err := json.Marshal(export)
 	if err != nil {
@@ -184,24 +205,100 @@ func writeRateLimits(diag io.Writer, r rateLimits, now time.Time) {
 	}
 }
 
-// unchangedAndFresh reports whether the file on disk already says exactly this and was
-// written under rateLimitsFresh ago. Freshness is the file's mtime, not its captured_at, so a
-// file another writer stamped with a skewed clock is judged by when it actually landed. Any
-// failure to read or parse it is "write it", and so is an mtime in the future.
-func unchangedAndFresh(path string, r rateLimits, now time.Time) bool {
-	info, err := os.Stat(path)
+// readRateLimits reads the export on disk for merging, with its mtime, or returns nil. Any
+// failure (no file, too large, not JSON, another format version) is nil: nothing to merge with,
+// so the capture is written as it came.
+func readRateLimits(path string) (*rateLimitsExport, time.Time) {
+	f, err := os.Open(path)
 	if err != nil {
-		return false
+		return nil, time.Time{}
 	}
-	if age := now.Sub(info.ModTime()); age < 0 || age >= rateLimitsFresh {
-		return false
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, time.Time{}
 	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return false
+	raw, err := io.ReadAll(io.LimitReader(f, rateLimitsReadCap+1))
+	if err != nil || len(raw) > rateLimitsReadCap {
+		return nil, time.Time{}
 	}
 	var have rateLimitsExport
-	if json.Unmarshal(raw, &have) != nil || have.V != rateLimitsVersion || have.Writer != "governor" {
+	if json.Unmarshal(raw, &have) != nil || have.V != rateLimitsVersion {
+		return nil, time.Time{}
+	}
+	return &have, info.ModTime()
+}
+
+// mergeRateLimits is headroom §5.1's merge rule (amended 2026-12-04, with the reset-time bound
+// of 2026-12-05), window by window, between the file on disk and this capture:
+//
+//   - the same resets_at and a lower used_pct keeps the file's value;
+//   - an older resets_at keeps the file's window;
+//   - a newer resets_at replaces it (the window reset);
+//   - a window the capture lacks, or sends as null, keeps the file's entry while that entry's
+//     resets_at is in the future, and drops it once it has passed;
+//   - a resets_at further ahead than the window's own length plus rateResetSkew is not real: in
+//     the capture it is treated as absent, in the file it is dropped.
+//
+// Freshness is never judged by captured_at: a stale session stamps a fresh one on an old value.
+// Within one resets_at a lower used_pct is always stale; there is no account-switch exception
+// (headroom decision 0012). Pure, so the rule is tested without a file.
+//
+// Read, merge and rename are not atomic across writers, and are not meant to be: a value lost to
+// that race comes back with the next fresh capture, and readers already treat a lower value as
+// stale. A lock here would sit on every session's status line for nothing.
+func mergeRateLimits(have *rateLimitsExport, capture rateLimits, now time.Time) rateLimits {
+	nowS := float64(now.UnixNano()) / 1e9
+	plausible := func(name string, w *rateWindow) bool {
+		return w.ResetsAt <= nowS+(rateWindowLength(name)+rateResetSkew).Seconds()
+	}
+	out := rateLimits{CCVersion: capture.CCVersion, Windows: map[string]*rateWindow{}}
+
+	var file map[string]*rateWindow
+	if have != nil {
+		file = have.Windows
+	}
+	names := map[string]bool{}
+	for name := range capture.Windows {
+		names[name] = true
+	}
+	for name := range file {
+		names[name] = true
+	}
+	for name := range names {
+		c, sent := capture.Windows[name]
+		if c != nil && !plausible(name, c) {
+			c, sent = nil, false
+		}
+		f := file[name]
+		if f != nil && (!plausible(name, f) || f.ResetsAt <= nowS) {
+			f = nil
+		}
+		switch {
+		case c != nil && f != nil && (f.ResetsAt > c.ResetsAt || (f.ResetsAt == c.ResetsAt && f.UsedPct > c.UsedPct)):
+			out.Windows[name] = &rateWindow{UsedPct: f.UsedPct, ResetsAt: f.ResetsAt}
+		case c != nil:
+			out.Windows[name] = &rateWindow{UsedPct: c.UsedPct, ResetsAt: c.ResetsAt}
+		case f != nil:
+			out.Windows[name] = &rateWindow{UsedPct: f.UsedPct, ResetsAt: f.ResetsAt}
+		case sent:
+			out.Windows[name] = nil
+		}
+	}
+	return out
+}
+
+// unchangedAndFresh reports whether the file on disk, as readRateLimits returned it, already
+// says exactly the merged export and was written under rateLimitsFresh ago. After a merge, a
+// stale session's write is usually identical to the file, so it is left alone. Freshness is the
+// file's mtime, not its captured_at, so a file another writer stamped with a skewed clock is
+// judged by when it actually landed. No file, another writer, or an mtime in the future is
+// "write it".
+func unchangedAndFresh(have *rateLimitsExport, mtime time.Time, r rateLimits, now time.Time) bool {
+	if have == nil || have.Writer != "governor" {
+		return false
+	}
+	if age := now.Sub(mtime); age < 0 || age >= rateLimitsFresh {
 		return false
 	}
 	if have.CCVersion != r.CCVersion || len(have.Windows) != len(r.Windows) {
