@@ -4165,6 +4165,10 @@ it added" and "removes things it did not":
     before and says so.
   - **An upgrade re-wraps.** On a machine where an older install replaced the user's line, theirs
     is found in the newest backup whose `statusLine` is not ours, and is wrapped back in.
+  - **A wrapped script that calls `governor statusline` itself shows one governor line.** That
+    is the `--no-statusline` recipe below, and an upgrade re-wraps such a script like any other.
+    Install sees only the script's path, so the wrapper runs their command with
+    `GOVERNOR_STATUSLINE_WRAPPED=1` set, and a `governor statusline` that finds it prints nothing.
   - **`--no-statusline`** leaves the key exactly as it is. `governor statusline` prints only the
     governor's line, so a user can call it from their own script, passing on the stdin it got.
 - **The `statusLine` value is restored, not deleted.** Uninstall's job is to undo a wrap or a

@@ -53,6 +53,15 @@ import (
 // changes is cost.total_duration_ms (§14.5), so it is left out of the comparison: their line
 // runs as often as it did before install, not every two seconds.
 
+// wrappedEnv is set in the environment of the user's command. A `governor statusline` it runs
+// itself — the way --no-statusline tells users to put our line in their own script — sees it and
+// prints nothing, because the wrapper already prints the governor's line under theirs.
+//
+// Without it, an upgrade that re-wraps such a script (design.md §13.3, "An upgrade re-wraps")
+// shows the governor's line twice. Install cannot see this from the command string, which is
+// only a path to the script, so it is settled where the line is printed instead.
+const wrappedEnv = "GOVERNOR_STATUSLINE_WRAPPED"
+
 // wrappedStatuslineTimeout bounds the user's command.
 //
 // Claude Code aborts a status line still running when the next refresh begins (§14.4), which at
@@ -380,6 +389,7 @@ func runTheirs(diag io.Writer, command string, payload []byte, budget time.Durat
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command)
 	cmd.Stdin = bytes.NewReader(payload)
+	cmd.Env = append(os.Environ(), wrappedEnv+"=1")
 	out := &cappedBuffer{limit: wrappedOutputLimit}
 	cmd.Stdout = out
 	cmd.Stderr = &cappedWriter{w: diag, left: 4 << 10}
