@@ -60,6 +60,22 @@ releases keep the two-step sentence, which is what those releases needed.
 Releases are fixed by a new patch version and never by moving a tag. [0.1.1](#011---2026-10-29)
 is the first example.
 
+## [0.1.15] - 2026-12-05
+
+Protocol and config schema are unchanged (`protocol 1`, `config schema 1`), and no hook is
+added to or removed from what `governor install` writes. Upgrading takes the usual step only:
+rerun the install one-liner, or `brew upgrade governor`. Open Claude Code sessions do not need
+restarting.
+
+### Fixed
+
+- **The status line no longer shows the governor's line twice.** If your own status line is a
+  script that calls `governor statusline` itself, an upgrade to 0.1.14 wrapped that script and
+  put the governor's line under it, so the line appeared twice. The script's own call now
+  prints nothing when the governor is wrapping it, and you see one governor line under the rest
+  of your output. Nothing in your script or `settings.json` needs to change.
+  ([#143](https://github.com/peter3605/claude-governor/pull/143))
+
 ## [0.1.14] - 2026-12-04
 
 Protocol and config schema are unchanged (`protocol 1`, `config schema 1`), and no hook is
