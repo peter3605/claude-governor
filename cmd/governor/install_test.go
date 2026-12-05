@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/peter3605/claude-governor/internal/config"
 	"github.com/peter3605/claude-governor/internal/trace"
 )
 
@@ -1499,12 +1500,17 @@ func TestInstallAnnouncesTheProbeInBothModes(t *testing.T) {
 			name = "verbose"
 		}
 		t.Run(name, func(t *testing.T) {
-			stagedHome(t)
+			p := stagedHome(t)
 			stageProbe(t, 7.9)
 			code, out, errOut := governor(t, append([]string{"install", "--no-daemon"}, mode...)...)
 			if code != 0 {
 				t.Fatalf("governor install: exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
 			}
+			// The probe declines on a machine already past ProbeSkipAbove, which a shared CI
+			// runner can be, and then there is nothing to announce. The short summary hides the
+			// report that says so, so the reason is read from the provenance install wrote.
+			_, _, from := readCalibrated(t, filepath.Join(p.state, config.File))
+			skipIfProbeSkipped(t, from)
 			if !strings.Contains(out, "measuring what") || !strings.Contains(out, "full load") {
 				t.Errorf("install did not announce the load probe:\n%s", out)
 			}
