@@ -226,7 +226,11 @@ ungoverned**. The gate has a hard deadline well inside Claude Code's own hook ti
   binary gets every later run of it killed without a word, and a killed process cannot fail
   open ([§13.4](design.md#134-config-and-upgrade)).
 
-`TestGateFailsOpen` drives the gate through every failure shape it knows.
+`TestGateFailsOpen` drives the gate through every failure shape it knows: no daemon, nobody
+listening on the socket, a connect or a reply that never comes, a connection closed
+mid-exchange, a garbled or truncated reply, an unknown protocol version, a malformed hook
+payload. Every one must let the work through, and a new failure path gets its case there before
+the feature that adds it.
 
 ---
 
@@ -270,7 +274,10 @@ On the first two routes, `governor install` writes the plugin, merges a `statusL
 twice changes nothing the second time. `governor uninstall` reverses all of it, restoring your
 previous `statusLine` byte for byte. Every path it touches is listed, normatively, in
 [§13.3](design.md#133-what-touches-the-users-machine), and tests hold uninstall to that list
-([§13.1](design.md#131-principles)). Hooks are bound when a session starts, so sessions already
+([§13.1](design.md#131-principles)). `TestUninstallLeavesTheMachineByteIdentical` installs into a
+scratch home, uninstalls, and fails on any difference in a digest of the whole directory. On
+every push the same check runs on clean Debian and Alpine containers, and on every release on a
+clean macOS machine, from the published download. Hooks are bound when a session starts, so sessions already
 open stay ungoverned until restarted
 ([hook-surface.md §17](hook-surface.md#17-hooks-are-bound-at-session-start-and-how-to-see-which-sessions-loaded-them),
 measured on Claude Code 2.1.267).

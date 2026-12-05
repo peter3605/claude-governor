@@ -416,7 +416,7 @@ footer .bay { display: flex; justify-content: space-between; gap: 20px; flex-wra
         <span class="c3">Everything crawls.</span>
       </h1>
       <p class="hero-sub">Each session fans out into subagents and builds with no idea the others exist. Twelve things compile at once on eight cores, the fans spin up, and every session gets slower — including the one you are watching.</p>
-      <p class="hero-def"><b>Build Governor is a jobserver for Claude Code.</b> One small daemon holds a single budget for the whole machine. Every session asks before it starts an expensive build, and gets told a number instead of guessing one.</p>
+      <p class="hero-def"><b>Build Governor is a jobserver for Claude Code.</b> One small daemon holds a single budget for the whole machine, sized from its run queue: the threads ready to run and waiting for a core. Every session asks before it starts an expensive build, and gets told a number instead of guessing one.</p>
       <div class="cmd">
         <code data-cmd><span class="pr">$ </span>claude plugin marketplace add peter3605/claude-governor
 <span class="pr">$ </span>claude plugin install build-governor@claude-governor</code>
@@ -598,6 +598,7 @@ claude plugin install build-governor@claude-governor">Copy</button>
   <div class="bay">
     <span class="tag">§3 &nbsp;//&nbsp; <b>How it works</b></span>
     <h2>A gate, a daemon,<br>and a budget that moves</h2>
+    <p class="lead" style="max-width:64ch">The budget is counted in slots, a slot being about one ordinary compile&rsquo;s worth of CPU (§4). A build or a subagent that is let through holds a lease: its claim on some of those slots, handed back when it finishes.</p>
   </div>
   <div class="bay void-l" style="margin-top:10px">
     <div>
