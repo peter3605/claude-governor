@@ -301,7 +301,7 @@ type Request struct {
 func (t *Table) Fits(r Request, limit int) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	ok, _ := t.fitsLocked(r.Session, normalWeight(r.Weight), limit)
+	ok, _ := t.fitsLocked(r, normalWeight(r.Weight), limit)
 	return ok
 }
 
@@ -318,7 +318,7 @@ func (t *Table) Refusal(r Request, limit int) string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	ok, byShare := t.fitsLocked(r.Session, normalWeight(r.Weight), limit)
+	ok, byShare := t.fitsLocked(r, normalWeight(r.Weight), limit)
 	switch {
 	case ok:
 		return ""
@@ -378,11 +378,21 @@ func (t *Table) Refusal(r Request, limit int) string {
 // half, because it also skips fair share: on an empty table a session refused within
 // demandWindow still counts as contending, so shareLocked can bind against a machine with
 // nothing running at all. Deleting the branch would reintroduce the deadlock by that door.
-func (t *Table) fitsLocked(session string, weight float64, limit int) (ok, byShare bool) {
+//
+// GOV-35 ADDED THE SERIAL AGENT, AND IT PRECEDES EVERYTHING ELSE. See serialAgentLocked.
+// The escape's `t.weight < limit` still counts agent leases, a serial agent's included, as it
+// did before GOV-35: that is what keeps the overshoot at one lease. A serial agent can
+// therefore shut the escape by its 0.08 on a table within that of the limit, exactly as any
+// agent lease could before.
+func (t *Table) fitsLocked(r Request, weight float64, limit int) (ok, byShare bool) {
+	session := r.Session
 	if len(t.byID) == 0 {
 		// Work-conserving, and it precedes fair share deliberately: an empty table means
 		// nobody is being deprived of anything, so there is no share to enforce and the
 		// deadlock this escape exists to prevent is the only live concern.
+		return true, false
+	}
+	if t.serialAgentLocked(r) {
 		return true, false
 	}
 	if t.weight+weight > float64(limit) {
@@ -400,6 +410,54 @@ func (t *Table) fitsLocked(session string, weight float64, limit int) (ok, bySha
 		return false, true
 	}
 	return true, false
+}
+
+// SerialAgent reports whether r is an agent spawn from a session that holds no agent lease:
+// a session running one agent at a time, which the admission rule never refuses (GOV-35).
+// The daemon reads it to let such a request past a non-empty wait queue as well; it is the
+// same predicate fitsLocked applies, not a copy of it.
+func (t *Table) SerialAgent(r Request) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.serialAgentLocked(r)
+}
+
+// serialAgentLocked is the serial-agent rule (GOV-35, design.md section 6.1c): an agent
+// spawn from a session holding no agent lease, tentative or confirmed, is admitted whatever
+// the table holds.
+//
+// THE MEASURED CASE. The Earbrief agent loop runs exactly one subagent at a time and its rules
+// forbid doing a role's work inline, so every refusal ends the run. On 2026-12-02 (13:51,
+// session 440ddf15, slots=3.91/1) and 2026-12-05 (12:04 and 12:17, session 0a4c2e5b,
+// slots=3.83/1 and 3.75/1) it was refused its one Agent call while ANOTHER session's
+// backgrounded Heavy build held 3.75 slots under a budget cut to 1. That build had come in
+// through the first-slot escape, so the table was already over budget, `t.weight < limit` was
+// false, and the escape was shut for everybody. The loop holds nothing, asks for 0.08, and was
+// told to do the work inline.
+//
+// WHY ADMITTING IT IS SAFE. A subagent's own CPU cost is the harness process, which is what
+// its 0.08 weight is; the work that loads the machine is the builds it runs, and every one of
+// those still goes through the gate as a build (GOV-B35), keyed to this session. Gating the
+// spawn itself protected nothing a serial loop could do and refused the loop outright. A
+// session's SECOND concurrent agent — a fan-out — faces the full rule, so the bound is one
+// agent lease per session over budget, 0.08 slot each.
+//
+// ONLY AN AGENT THAT WEIGHS LESS THAN A SLOT. The argument above is that the spawn costs its
+// 0.08 (budget.AgentWeight). A spawn that names no weight — an older gate's — contends for a
+// whole slot (normalWeight), which is a claim that it costs one Medium build, and the rule
+// does not extend to it: it faces the full admission rule exactly as before.
+//
+// Depth is the daemon's rule and precedes this: a nested spawn never reaches the table.
+func (t *Table) serialAgentLocked(r Request) bool {
+	if r.Kind != Agent || normalWeight(r.Weight) >= 1 {
+		return false
+	}
+	for _, l := range t.byID {
+		if l.Session == r.Session && l.Kind == Agent {
+			return false
+		}
+	}
+	return true
 }
 
 // heldBuildsLocked is how much budget one session holds in BUILD leases, in slots: what the
@@ -642,7 +700,7 @@ func (t *Table) Acquire(r Request, limit int) (Lease, bool) {
 	defer t.mu.Unlock()
 
 	w := normalWeight(r.Weight)
-	if ok, _ := t.fitsLocked(r.Session, w, limit); !ok {
+	if ok, _ := t.fitsLocked(r, w, limit); !ok {
 		// A refusal is the only way a session's unmet demand becomes visible to anyone but
 		// itself, so it is recorded here and nowhere else. Fits MUST NOT record it: the
 		// advisory channel is called speculatively and would otherwise let a model inflate

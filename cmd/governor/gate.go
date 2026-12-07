@@ -196,6 +196,8 @@ type acquireResponse struct {
 	Own float64 `json:"own"`
 	// OwnBackground names the session's own background tasks holding build leases (GOV-B41).
 	OwnBackground []string `json:"own_background"`
+	// Holders names who holds the slots, heaviest first (GOV-35). See refuseReply.Holders.
+	Holders []holderInfo `json:"holders"`
 }
 
 // hookPayload is the PreToolUse payload, measured in GOV-01 and recorded in
@@ -704,6 +706,7 @@ func denyReason(resp acquireResponse, in intent) string {
 		fmt.Fprintf(&b, ", budget cut from %d by %s", resp.Ceiling, resp.Cut)
 	}
 	b.WriteString("). ")
+	b.WriteString(holdersClause(resp.Holders))
 	if in.kind == "build" {
 		b.WriteString(ownBackgroundClause(resp.OwnBackground))
 		b.WriteString(buildEscalation(resp.Denials, why))
@@ -711,6 +714,68 @@ func denyReason(resp acquireResponse, in intent) string {
 		b.WriteString(escalation(resp.Denials))
 	}
 	return b.String()
+}
+
+// shownHolders is how many holders a refusal names before summarising the rest.
+const shownHolders = 4
+
+// holdersClause names who holds the slots a request was refused against, or returns "" when
+// the daemon named none (GOV-35).
+//
+// "Machine at capacity (4/1 build slots held ...)" with nothing else visibly running is the
+// sentence that ended the Earbrief loop twice: the four were another session's backgrounded
+// Heavy build, under a budget cut to one. A count says how much; only this says whose, what,
+// and for how long, which is what a reader needs to tell a build that will end in a minute
+// from a holder that will never end.
+func holdersClause(hs []holderInfo) string {
+	if len(hs) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, shownHolders+1)
+	for i, h := range hs {
+		if i == shownHolders {
+			parts = append(parts, fmt.Sprintf("%d more", len(hs)-shownHolders))
+			break
+		}
+		parts = append(parts, holderPhrase(h))
+	}
+	return "Held by: " + strings.Join(parts, "; ") + ". "
+}
+
+// holderPhrase is one holder: whose, what, and how long.
+//
+//	session 95b77d36's heavy build, background task bqwtuuk6o, 8m38s
+//	this session's agent a1b2c3d4, 45s
+func holderPhrase(h holderInfo) string {
+	who := "this session's"
+	if !h.Own {
+		id := h.Session
+		if len(id) > 8 {
+			id = id[:8]
+		}
+		if id == "" {
+			id = "unknown"
+		}
+		who = "session " + id + "'s"
+	}
+	what := "agent"
+	if h.Kind == "build" {
+		what = "build"
+		if h.Class != "" {
+			what = h.Class + " build"
+		}
+	}
+	if h.Kind != "build" && h.Agent != "" {
+		a := h.Agent
+		if len(a) > 8 {
+			a = a[:8]
+		}
+		what += " " + a
+	}
+	if h.Task != "" {
+		what += ", background task " + h.Task
+	}
+	return who + " " + what + ", " + (time.Duration(h.AgeS) * time.Second).String()
 }
 
 // The five situations a capacity refusal can actually be in: GOV-18 left two, GOV-34 added

@@ -288,6 +288,61 @@ type refuseReply struct {
 	// model can wait for it or stop it rather than retry blind. Additive: an older gate
 	// ignores it.
 	OwnBackground []string `json:"own_background,omitempty"`
+	// Holders names who holds the slots the request was refused against, heaviest first
+	// (GOV-35). "4/1 build slots held" with nothing else running was unreadable on
+	// 2026-12-02 and 12-05: the 3.75 was another session's backgrounded Heavy build, and the
+	// refused loop had no way to know that, or that it would end. Additive: an older gate
+	// ignores it.
+	Holders []holderInfo `json:"holders,omitempty"`
+}
+
+// holderInfo is one held lease as a refusal names it (GOV-35).
+type holderInfo struct {
+	// Session is the holding session's ID. Own says it is the refused session itself, so
+	// the gate does not need the session ID to say "this session".
+	Session string `json:"session"`
+	Own     bool   `json:"own,omitempty"`
+	// Kind is "agent" or "build"; Class is a build's cost class from the closed vocabulary.
+	Kind  string `json:"kind"`
+	Class string `json:"class,omitempty"`
+	// Agent is a confirmed agent lease's subagent; Task a backgrounded build's task ID.
+	Agent string `json:"agent,omitempty"`
+	Task  string `json:"task,omitempty"`
+	// AgeS is how long the lease has been held, in whole seconds.
+	AgeS int64 `json:"age_s"`
+}
+
+// maxHolders bounds the holder list on the wire. The gate prints fewer; this only stops a
+// table with a runaway number of leases from making one refusal arbitrarily large.
+const maxHolders = 8
+
+// holdersFor lists the table's leases for a refusal to session, heaviest first and then
+// oldest first: the heaviest is what the refused request is waiting on, and among equals the
+// oldest is the likeliest to end next.
+func holdersFor(ls []lease.Lease, session string, now time.Time) []holderInfo {
+	sort.Slice(ls, func(i, j int) bool {
+		if ls[i].Weight != ls[j].Weight {
+			return ls[i].Weight > ls[j].Weight
+		}
+		return ls[i].GrantedAt.Before(ls[j].GrantedAt)
+	})
+	if len(ls) > maxHolders {
+		ls = ls[:maxHolders]
+	}
+	out := make([]holderInfo, 0, len(ls))
+	for _, l := range ls {
+		h := holderInfo{
+			Session: l.Session, Own: l.Session == session,
+			Kind: l.Kind.String(), Class: l.Class,
+			Agent: l.AgentID, Task: l.BackgroundTask,
+			AgeS: int64(now.Sub(l.GrantedAt) / time.Second),
+		}
+		if h.AgeS < 0 {
+			h.AgeS = 0
+		}
+		out = append(out, h)
+	}
+	return out
 }
 
 // waitingReply is the interim answer to an acquire the daemon has decided to park
@@ -1392,6 +1447,20 @@ func (d *daemon) step(s signals.Sample, demand, inUse bool, away time.Duration) 
 	return rq, steady
 }
 
+// reclaim runs the reaper once, now, on behalf of a request about to be parked or refused
+// (GOV-35), and reports whether it released anything. What it frees goes to the queue first,
+// by the same pump the reaper's tick runs, so a reclaim cannot let this caller past a waiter.
+func (d *daemon) reclaim() bool {
+	gone := d.table.Reap()
+	if len(gone) == 0 {
+		return false
+	}
+	fmt.Fprintf(d.diag, "governor daemon: reaped %d lease(s) before a decision\n", len(gone))
+	d.released(releasedByReaper, gone...)
+	d.pump()
+	return true
+}
+
 // reap collects expired and orphaned leases until ctx is cancelled.
 func (d *daemon) reap(ctx context.Context) {
 	t := time.NewTicker(reapInterval)
@@ -1676,9 +1745,28 @@ func (d *daemon) acquire(req request) any {
 		return d.granted(l, limit, src)
 	}
 
-	if d.waits.len() == 0 {
+	// A SERIAL AGENT IS NOT QUEUED (GOV-35). A session asking for an agent while it holds
+	// none is admitted by the table whatever it holds (lease.serialAgentLocked), and putting
+	// it behind a Heavy build at the head of the queue would refuse it for exactly the wait
+	// that rule exists to remove. It is 0.08 of a slot; the head is a request that does not
+	// fit, and 0.08 is not what stands between it and the room it needs.
+	fast := d.waits.len() == 0 || d.table.SerialAgent(leaseRequestFor(req))
+	if fast {
 		if l, ok := d.table.Acquire(leaseRequestFor(req), limit); ok {
 			return d.granted(l, limit, src)
+		}
+	}
+
+	// RECLAIM BEFORE DECIDING (GOV-35). The reaper runs every reapInterval, so a holder that
+	// ended since its last tick still counts against this request. A refusal is the one
+	// decision that costs the model something, so it is never made against a lease whose
+	// session, agent or task is already gone: reap now, and ask again if anything left.
+	// Only here, after a failed admission, so the uncontended grant pays nothing for it.
+	if d.reclaim() {
+		if fast || d.waits.len() == 0 {
+			if l, ok := d.table.Acquire(leaseRequestFor(req), limit); ok {
+				return d.granted(l, limit, src)
+			}
 		}
 	}
 
@@ -1739,8 +1827,11 @@ func (d *daemon) acquire(req request) any {
 				// reaper's 2 s pump finds it eventually. On 2026-11-08 a Heavy that fitted
 				// at the instant its park ended was refused for want of a pump that would
 				// have admitted it, and the retry five seconds later was granted. A waiter
-				// must not be refused beside room the queue would hand it.
-				d.pump()
+				// must not be refused beside room the queue would hand it. Reclaimed first,
+				// for the same reason the fresh path reclaims (GOV-35); reclaim pumps.
+				if !d.reclaim() {
+					d.pump()
+				}
 				// THE BUDGET IS READ AGAIN, NOT CARRIED FROM THE PARK. The limit captured
 				// twenty seconds ago is not the one the pump just compared against, and a
 				// deny line that prints one limit while admission used another is the
@@ -1846,6 +1937,7 @@ func (d *daemon) refuseForCapacity(req request, limit int, src string) refuseRep
 		Ceiling: ceiling, Cut: cut,
 		Own:           d.table.Held(req.Session),
 		OwnBackground: d.table.BackgroundTasks(req.Session),
+		Holders:       holdersFor(d.table.Leases(), req.Session, time.Now()),
 	}
 	r.BuildSlots, r.Agents = d.split()
 	// Logged here rather than at each call site so that a refusal added later cannot be one

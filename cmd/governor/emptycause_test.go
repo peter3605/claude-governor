@@ -90,6 +90,12 @@ func replayToTheSecondPark(t *testing.T, d *daemon, clk *incidentClock, live *li
 
 	// 20:01:47 — B spawns an agent and parks: 3.75 held against a budget of 1.
 	clk.at("20:01:47.000")
+	// B is fanning out: it already runs one subagent. A session's ONLY agent is admitted
+	// outright since GOV-35 (lease.serialAgentLocked), so the spawn that parks has to be its
+	// second, which is what faces the admission rule this incident is about. Taken now, not at
+	// 20:01:14: a tentative lease that old has outlived its TTL, and the reclaim before a
+	// refusal (GOV-35) would collect it and make this spawn B's only one again.
+	d.table.Take(lease.Request{Session: sessB, Kind: lease.Agent, Weight: 0.08})
 	pB, ok := d.acquire(request{V: protocolVersion, Session: sessB, Op: "acquire", Kind: "agent", Slots: 0.08, WaitMS: 20000}).(*parkedAcquire)
 	if !ok {
 		t.Fatal("B's spawn was not parked behind A's Heavy at budget 1")
@@ -215,6 +221,13 @@ func TestNoCapacityDenyHasAnEmptyCause(t *testing.T) {
 		}
 	}
 
+	// fanningOut gives the asker one running subagent, so its agent ask is a SECOND
+	// concurrent agent. Its first would be admitted outright (GOV-35, the serial-agent rule)
+	// and no capacity refusal would be issued at all.
+	fanningOut := func(d *daemon) {
+		d.table.Take(lease.Request{Session: "asker", Kind: lease.Agent, Weight: 0.08})
+	}
+
 	cases := []struct {
 		name  string
 		limit int
@@ -223,16 +236,17 @@ func TestNoCapacityDenyHasAnEmptyCause(t *testing.T) {
 		want  string
 	}{{
 		name: "full machine, caller cannot wait", limit: 1,
-		setup: func(d *daemon) { fill(d) },
+		setup: func(d *daemon) { fill(d); fanningOut(d) },
 		ask:   agent("asker", 0), want: "capacity",
 	}, {
 		name: "full machine, park expires at the head", limit: 1,
-		setup: func(d *daemon) { fill(d) },
+		setup: func(d *daemon) { fill(d); fanningOut(d) },
 		ask:   agent("asker", 50), want: "capacity",
 	}, {
 		name: "refused moments ago, so not parked again", limit: 1,
 		setup: func(d *daemon) {
 			fill(d)
+			fanningOut(d)
 			d.acquire(agent("asker", 0))
 		},
 		ask: agent("asker", 50), want: "capacity",
@@ -252,11 +266,11 @@ func TestNoCapacityDenyHasAnEmptyCause(t *testing.T) {
 		ask: build("asker", "a2", 1, 0), want: "share",
 	}, {
 		name: "fits, but the queue is not empty and the caller cannot wait", limit: 4,
-		setup: queueBehindAHead,
+		setup: func(d *daemon) { queueBehindAHead(d); fanningOut(d) },
 		ask:   agent("asker", 0), want: causeQueued,
 	}, {
 		name: "fits, park expires behind a head that does not", limit: 4,
-		setup: queueBehindAHead,
+		setup: func(d *daemon) { queueBehindAHead(d); fanningOut(d) },
 		ask:   agent("asker", 50), want: causeQueued,
 	}}
 
