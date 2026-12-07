@@ -21,6 +21,8 @@ the budget for the whole machine, across every session:
 
 `3/5 slots (1 yours) - cpu 61% - thermal ok`
 
+![Claude Code's status line while three test runs hold slots: 3/4 slots (3 yours) - cpu 24% - thermal ok](site/img/statusline-fanout.png)
+
 **Removing it:** `claude plugin uninstall build-governor@claude-governor`, and the daemon exits by
 itself within ten seconds. If you installed the binary instead, `governor uninstall`.
 
