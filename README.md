@@ -9,6 +9,10 @@ claude plugin marketplace add peter3605/claude-governor
 claude plugin install build-governor@claude-governor
 ```
 
+**One tool, several names.** The repo, marketplace and Homebrew tap are `claude-governor`; the
+plugin is `build-governor`, because Claude Code reserves the `claude-` prefix; the binary is
+`governor`, and inside a session the command is `/build-governor:governor`.
+
 **What you will see.** The first session after installing says it is not governed yet, while the
 plugin downloads and checks its binary; the next one is. From then on a build the machine has no
 room for waits a few seconds until it does, and a subagent it has no room for is refused with the
