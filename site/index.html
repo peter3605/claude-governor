@@ -241,6 +241,7 @@ code { color: var(--amber); font-size: .92em; }
 }
 .scope-key .u { color: var(--magenta); }
 .scope-key .g { color: var(--cyan); }
+.shot { display: block; width: 100%; max-width: 640px; height: auto; margin: 18px 0 0; border: 1px solid var(--rule); }
 .cap { font-size: .72rem; color: var(--dimmer); margin: 14px 0 0; max-width: 78ch; line-height: 1.65; }
 
 /* ---------- generic section ---------- */
@@ -734,6 +735,7 @@ session 9b04a7e1-c6d5-4f80-a1b3-2e7f90d4c815 weight 1 tentative 0 confirmed 2</p
 <span class="d">──── a refusal, in session ───────────────────────────</span></pre>
 <pre class="wrap" data-fig="refusal-example"><span class="m">Not enough free build slots</span> <span class="w">(3/6 build slots held, this one needs 4, CPU 78%, thermal: nominal).</span> This command was not run. <span class="w">This is a large build and the slots left free are not enough for it.</span> Wait a few seconds and run exactly the same command again; do not look for a different way to build, <span class="w">and do not treat this as a build failure.</span></pre>
     </div>
+    <img class="shot" src="img/statusline-fanout.png" width="1000" height="114" loading="lazy" alt="The status line in a real Claude Code window while three test runs hold slots: 3/4 slots (3 yours) - cpu 24% - thermal ok">
     <p class="cap">Verbatim: each line is what the shipped binary prints for that state. A refusal names the number, the cause, and one concrete instruction — a vague one produces a retry loop that burns tokens. A refused build is told to wait and run the same command again, never to "do it inline": nothing else on the machine can compile that package, so inline advice it cannot act on would send it looking for a worse way to build. The gate prefers to <em>wait</em> rather than refuse wherever the wait fits inside the hook timeout, because a stall costs nothing and the model never has to reason about it.</p>
     <ul class="dash">
       <li><strong>Overrides, when you disagree.</strong> <code>limit</code> pins the budget, <code>pause</code> stops gating without stopping the daemon, <code>boost</code> doubles one session's share, <code>resume</code> releases either.</li>
