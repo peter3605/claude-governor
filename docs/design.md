@@ -224,6 +224,7 @@ deadline in §4.4 is what protects the session from a wedged daemon.
 | Condition | Gate does | Session sees |
 |---|---|---|
 | Free slot in this session's share | exit 0, silent | nothing; normal permission flow continues |
+| A spawn from a session running no other agent (GOV-35, §6.1c) | exit 0, silent, whatever the table holds | nothing; a serial agent loop is never refused for capacity |
 | No slot, one likely within `wait_max` | block, then grant | a brief stall, then the spawn proceeds |
 | Still no slot at the deadline | `deny` + reason | a refusal it can act on (below) |
 | Caller is itself a subagent, and the call is a spawn | `deny`, at once | nested fan-out refused (invariant, §6.3); a subagent's *build* is not covered by this row and is rationed by capacity like any other build |
@@ -320,6 +321,20 @@ this host's ceiling additionally names the signal holding it down (`budget cut f
 queue`), from the same controller state `governor status` and `governor doctor` read, so the
 three surfaces cannot disagree about why a machine is refusing. §6.1a is the incident that
 forced all of this.
+
+**A capacity refusal names who holds the slots** (GOV-35). The count says how much is held and
+not whose, and `Machine at capacity (4/1 build slots held ...)` read, to a loop that could see
+nothing else running, as a fault: the four were another session's backgrounded Heavy build. The
+refusal carries `holders`, heaviest first and capped at eight on the wire, and the gate prints
+up to four of them after the parenthesis, then the count of the rest:
+
+```
+Held by: session 95b77d36's heavy build, background task bqwtuuk6o, 8m38s; session 2cbfeab8's
+agent, 2m4s; this session's agent aeca7467, 45s.
+```
+
+Session and agent IDs are cut to eight characters; the age is how long the lease has been
+held. Additive, like `own`: an older gate ignores it and prints what it always printed.
 
 ### 4.3 Lease lifecycle
 
@@ -2330,6 +2345,11 @@ nothing" is GOV-B78's correction (§6.1b): a session's own agent leases do not c
 machine cannot keep. A machine with nothing free is genuinely at capacity and still refuses:
 there, waiting is what works, and the FIFO is what serves the waiter.
 
+**A session's only agent is admitted whatever the table holds (GOV-35, §6.1c).** An agent spawn
+weighing under a slot, from a session holding no agent lease, is never refused for capacity: its
+0.08 is the harness process, and the builds it runs are gated as builds. Its second concurrent
+agent faces the rule above.
+
 #### 6.1a The 2026-09-21 false-deny incident (GOV-34)
 
 **Symptom.** From an unrelated session, a `PreToolUse` hook refused a `Bash` command five times
@@ -2448,6 +2468,63 @@ needs nothing held, which a live agent lease prevents. Before this fix that stre
 deadlock past the cooling time for a loop that had stopped asking. With the build admitted on
 its first ask it no longer matters for this shape, so it is recorded rather than changed.
 
+#### 6.1c A serial agent loop under a cut (GOV-35)
+
+**Symptom.** The Earbrief agent loop runs exactly one subagent at a time, and its rules forbid
+doing a role's work inline, so a refused Agent call ends the run. Twice the gate refused its one
+Agent call with `Machine at capacity (4/1 build slots held ...). Run this task inline yourself
+rather than delegating it. Do not retry the Agent call.`, with load about 4.5 and, as far as the
+loop could see, nothing else running. The installed binary was 0.1.15, after GOV-34 and GOV-B78,
+so neither of those fixes was missing.
+
+**Cause, from daemon.log.** The holder was not stale and not invisible: it was another session's
+**backgrounded Heavy build**, alive and doing real work, under the clock cut holding the budget
+at 1.
+
+```
+2026-12-02T13:51:07 budget deny session=440ddf15-… reason=capacity cause=capacity slots=3.91/1 denials=1
+2026-12-02T13:51:24 budget release session=11ec9b04-… kind=build class=heavy weight=3.75 held=59.712s by=task-notification
+2026-12-05T12:04:12 budget deny session=0a4c2e5b-… reason=capacity cause=capacity slots=3.83/1 denials=1
+2026-12-05T12:10:52 budget release session=95b77d36-… kind=build class=heavy weight=3.75 held=7m52.773s by=task-notification
+```
+
+That Heavy came in through the first-slot escape (§6.1), which is correct and leaves the table
+over budget, so `t.weight < limit` is false and the escape is shut for every other session until
+it ends. The loop held nothing and asked for 0.08 of a slot, and the only thing the rule could
+do with it was park it for `wait_max` and refuse it. Parking could not help: these builds ran 4
+to 9 minutes. "4/1" read as nonsense because the refusal named neither the build nor its owner.
+
+**The rule: a session's only agent is admitted** (`lease.serialAgentLocked`). An agent spawn
+from a session holding no agent lease, tentative or confirmed, and weighing less than one slot,
+is admitted whatever the table holds, and is not put behind the wait queue either (§6.2). Fair
+share is skipped with it.
+
+**Why that is safe.** A subagent's own cost is its harness process, which is its 0.08
+(`budget.AgentWeight`, §5.2). What loads the machine is the builds it runs, and every one of those
+still goes through the gate as a build keyed to the session (GOV-B35), facing the full rule and the
+escape like any other. Gating the spawn itself protected nothing that a serial loop could do, and
+refused the loop outright.
+
+**The bound.** One agent lease per session over budget, 0.08 slot each. A session's second
+concurrent agent is a fan-out and faces the full rule (`TestGOV35ASecondConcurrentAgentIsStillRefused`).
+A spawn that names no weight, which an older gate sends, contends for a whole slot and does not
+get the pass, because the argument above is the 0.08. The escape's `t.weight < limit` still
+counts agent leases, a serial agent's included, so the build overshoot stays at one lease. The
+cost is that a serial agent can shut the escape on a table within 0.08 of the limit, as any agent
+lease could before.
+
+**Options rejected.** *Parking the loop until a slot frees*: `maxParkedWait` is 20 s, the Heavy
+builds ran minutes, and the harness blocks a foreground `sleep`, so an agent cannot wait and retry
+either. *Exempting agents from the budget entirely*: a fan-out of twelve is real load and the
+reason the budget governs spawns at all. *Letting the escape fire beside an over-budget lease*:
+that is the unbounded escape §6.1 exists to prevent.
+
+**Reclaimed before a decision.** The reaper runs every 2 s, so a holder that ended since its last
+tick still counted against the request in front of it. An acquire that the table would refuse now
+runs the reaper once, hands anything freed to the queue, and asks again. A parked acquire does the
+same when its wait expires, before it is refused. Only the refusal path pays for it; the
+uncontended grant does not. The log line is `reaped N lease(s) before a decision`.
+
 ### 6.2 Wait queue
 
 FIFO across sessions. The next freed slot goes to whoever has waited longest, so a noisy
@@ -2468,6 +2545,12 @@ would sail past a Heavy build at 3.75 on every attempt. That is the same starvat
 walk exists to prevent, arriving by the other door, so the fast path is closed whenever the
 queue is non-empty. The uncontended case — an empty queue — falls straight through and pays
 one mutex-guarded length read.
+
+**The one exception is a serial agent** (GOV-35, §6.1c). A session asking for an agent while it
+holds none is admitted by the table whatever it holds, and queueing it behind a Heavy at the head
+would refuse it for exactly the wait that rule removes. It takes 0.08, and the head is a request
+that does not fit; 0.08 stands between the head and its room only on a table within 0.08 of
+the limit. A session's second concurrent agent is not serial and queues as before.
 
 **The queue does not model duration, deliberately.** GOV-18 clause 4 offered the choice of
 scheduling on GOV-14's cost classes or saying plainly that it does not. It does not, because
@@ -2582,6 +2665,14 @@ per connection. Deliberately boring — this is a hot path.
 {"v":1,"ok":false,"reason":"capacity","budget":1,"in_use":1,"slots":1,"asking":1,
  "cpu":null,"thermal":"nominal","source":"local","denials":1,"cause":"capacity",
  "own":1,"own_background":["bqodkcz89"]}
+// <- refused, naming who holds the slots, heaviest first, at most eight (GOV-35, §4.2).
+//    `own` marks the refused session's own lease; `agent` is a confirmed agent lease's
+//    subagent, `task` a backgrounded build's task. Additive: an older gate ignores it.
+{"v":1,"ok":false,"reason":"capacity","budget":1,"in_use":3,"slots":3.91,"asking":0.08,
+ "cpu":null,"thermal":"nominal","source":"local","denials":1,"cause":"capacity",
+ "holders":[{"session":"95b77d36-…","kind":"build","class":"heavy","task":"bqwtuuk6o","age_s":518},
+ {"session":"2cbfeab8-…","kind":"agent","age_s":124},
+ {"session":"0a4c2e5b-…","own":true,"kind":"agent","agent":"aeca74670b501a296","age_s":45}]}
 // <- refused, nested fan-out (§6.3); never preceded by a "waiting" line
 {"v":1,"ok":false,"reason":"depth","budget":6,"in_use":4,"cpu":null,
  "thermal":"nominal","source":"local"}
