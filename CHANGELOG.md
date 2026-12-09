@@ -60,6 +60,27 @@ releases keep the two-step sentence, which is what those releases needed.
 Releases are fixed by a new patch version and never by moving a tag. [0.1.1](#011---2026-10-29)
 is the first example.
 
+## [0.1.18] - 2026-12-09
+
+Protocol and config schema are unchanged (`protocol 1`, `config schema 1`), and no hook is
+added to or removed from what `governor install` writes. Upgrading takes the usual step only:
+rerun the install one-liner, or `brew upgrade governor`. Open Claude Code sessions do not need
+restarting.
+
+### Fixed
+
+- **The status line no longer stalls while the daemon reads the session list.** Every status
+  request used to re-read this machine's Claude Code sessions once its one-second cache had
+  expired, and the reply waited for the read; under load that took a reply past 250 ms. The
+  daemon now answers from the last reading at once and refreshes it in the background. A
+  daemon that nobody asks does no reading at all.
+  ([#158](https://github.com/peter3605/claude-governor/pull/158))
+- **Waking a Mac no longer cuts the budget for a clock dip that is not a throttle.** For about
+  a minute after a wake, the CPU clock can sit far below its top speed while fully busy, and the
+  daemon read that as thermal throttling. The clock cut now ignores the first 45 seconds after a
+  wake. A throttle that is real from the moment of waking is still cut, about 76 seconds in.
+  ([#157](https://github.com/peter3605/claude-governor/pull/157))
+
 ## [0.1.17] - 2026-12-09
 
 Protocol and config schema are unchanged (`protocol 1`, `config schema 1`), and no hook is
