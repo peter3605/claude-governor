@@ -101,6 +101,9 @@ func startTestDaemonConfigured(t *testing.T, limit int, opt lease.Options, confi
 	if configure != nil {
 		configure(d)
 	}
+	// As runDaemon does: read the machine once before serving, through whatever the
+	// configure step pointed the daemon at.
+	d.refreshMachine()
 	ln, err := transport.Listen{}.Listen(ctx, endpoint)
 	if err != nil {
 		cancel()

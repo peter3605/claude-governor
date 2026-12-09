@@ -94,7 +94,7 @@ func TestAContendedLockIsNamed(t *testing.T) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		d.observe()
+		d.refreshMachine()
 	}()
 	time.Sleep(20 * time.Millisecond)
 	d.machineMu.Unlock()

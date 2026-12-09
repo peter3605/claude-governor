@@ -73,6 +73,7 @@ func TestAReplacedDaemonDoesNotCallAGovernedSessionUngoverned(t *testing.T) {
 		d.hooksInstalledAt = func() time.Time { return hooksAt }
 		d.hookHistory = firstInstallHistory(hooksAt)
 		d.started = startedAt
+		d.refreshMachine() // as runDaemon does before serving
 	}
 
 	// The first daemon: governed's SessionStart reaches it.
