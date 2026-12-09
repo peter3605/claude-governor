@@ -60,6 +60,22 @@ releases keep the two-step sentence, which is what those releases needed.
 Releases are fixed by a new patch version and never by moving a tag. [0.1.1](#011---2026-10-29)
 is the first example.
 
+## [0.1.19] - 2026-12-09
+
+Protocol and config schema are unchanged (`protocol 1`, `config schema 1`), and no hook is
+added to or removed from what `governor install` writes. Upgrading takes the usual step only:
+rerun the install one-liner, or `brew upgrade governor`. Open Claude Code sessions do not need
+restarting. The `governor` binary behaves exactly as 0.1.18 does.
+
+### Changed
+
+- **A release is checked on clean machines before it is published, not after.** Each release
+  is now created as a draft, its install script and Homebrew formula are tested on fresh macOS
+  machines against the draft's own files, and it is published only when both checks pass. A
+  release that fails them never reaches the install one-liner or Homebrew, so a gap like
+  0.1.16's cannot recur. This is the first release to go out that way.
+  ([#160](https://github.com/peter3605/claude-governor/pull/160))
+
 ## [0.1.18] - 2026-12-09
 
 Protocol and config schema are unchanged (`protocol 1`, `config schema 1`), and no hook is
