@@ -795,3 +795,112 @@ them. "Refusals while cut" counts builds refused while the budget was below 4.
   4.61, 4.76 and 4.70 (11-14) and 5.52 (11-22). The spread across days is wider than within a
   day, which suggests ambient load at calibration time matters. If GOV-B48's sleep fix still
   leaves false cuts at 5.52, calibration stability is the next thing to look at.
+
+## Reply latency under load, a week of every reply (GOV-B67)
+
+GOV-B49 found 691 status-line replies past their deadline in the week to 11-30. The daemon's
+own `took=` had a p50 of 68 ms and a max of 4.66 s for those, but only failures were logged,
+so nobody knew how the other replies behaved. The gate shares this daemon and has a 100 ms
+budget. If replies slow down when the machine is loaded, the gate fails open exactly when
+governing matters most.
+
+**The instrument.** Since 0.1.13 the daemon logs one `latency op=<op> load=<busy|calm>` line
+per op every ten minutes (cmd/governor/latencylog.go). Each line gives p50/p99/max for the
+total and for each phase: `sched` (accept to handler start), `read`, `dispatch` (the handler,
+including any lock wait) and `write`. A `latency lock=<name>` line gives the contended waits
+on each daemon lock. Recording uses atomics only, so the measurement is not on the reply's
+lock path. `tools/latencyweek` joins these lines to the 1 Hz trace and judges each second
+against the run-queue cut in force at that moment.
+
+**The week.** 2026-12-01T02:43:43Z to 12-08T02:43:43Z (11-30 21:43:43 EST to 12-07 21:43:43
+EST). 0.1.13 was installed at the start (GOV-B68, daemon PID 24795). 0.1.15 replaced it at
+12-05 11:19 EST, and it logs the same lines. The trace covers 405,074 of the week's 604,800
+seconds (67%). The rest is the machine asleep, and the daemon does not tick then either.
+The cut moved four times during the week (4.79, then 6.08, 5.42 and 8.24 on 12-05, and a
+learned 4.84 from 12-08T02:00Z). Each second is judged against the cut in force at that moment.
+
+```
+go run ./tools/latencyweek -from 2026-12-01T02:43:43Z \
+  ~/governor-b63-archive/samples-*.jsonl.gz ~/.claude/governor/samples.jsonl*
+```
+
+**How to read the numbers.** The daemon logs percentiles per window, not raw samples, so a
+week's p99 cannot be recomputed exactly. *p50* and *p99* below are the n-weighted median
+window's. *Worst p99* is the worst window's p99, an upper bound on the week's. *Max* is exact.
+A clause judged against a threshold is judged against the worst window. *Loaded* means at
+least half the window's traced seconds were above the cut. *Touched* means at least one was.
+
+### Per op, total ms (clause 2)
+
+| Op | n | p50 | p99 | worst p99 | max | loaded: n / worst p99 | touched: worst p99 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| status | 304,221 | 1.05 | 4.19 | 267.19 | 634.66 | 6,441 / 107.13 | 190.57 |
+| acquire | 924 | 0.13 | 0.29 | 114.37 | 114.37 | 33 / 2.36 | 114.37 |
+| finish | 9,086 | 0.07 | 0.26 | 648.01 | 648.01 | 275 / 1.79 | 648.01 |
+| release | 853 | 0.10 | 0.16 | 8.35 | 8.35 | 29 / 7.19 | 7.93 |
+| confirm | 623 | 0.10 | 0.14 | 1.95 | 1.95 | 15 / 1.93 | 1.93 |
+| background | 739 | 0.10 | 0.13 | 6.30 | 6.30 | 37 / 1.62 | 2.43 |
+| session | 195 | 0.16 | 0.39 | 5.48 | 5.48 | 9 / 1.89 | 1.89 |
+| settle | 187 | 0.08 | 0.13 | 11.74 | 11.74 | 11 / 3.41 | 3.41 |
+| advise | 80 | 0.46 | 1.09 | 5.42 | 5.42 | 2 / 1.25 | 5.42 |
+
+By the daemon's own per-exchange label, status's busy p99 is 16.78 ms (worst 267.19, n=9,378)
+against calm's 4.19 (worst 83.89). Acquire's busy worst p99 is 2.24 ms. The label and the
+trace agree well enough: all 13 windows the trace calls loaded have busy lines. 30 of the 243
+busy lines fall in a window with no traced second above the cut, which is expected because
+the label is the last tick's reading.
+
+Status-line replies past their deadline fell from 691 (11-23 to 11-30) to **336** this week.
+No other op had an undelivered reply all week.
+
+### The cause (clause 3): work inside the handler, not CPU starvation
+
+- **Status's slow tail is dispatch, every time.** In all 66 windows where status's p99 reached
+  20 ms, the dominant phase is dispatch. `sched`, the time from accept to handler start, has a
+  worst-window p99 of 7.52 ms. Its one large value (107 ms max) is a single reply. The CPU
+  starvation the trap warned about would show in `sched`, and it does not.
+- **Inside dispatch, mostly the work itself.** `observe()` refreshes this machine's session
+  registry and hook history inline under `machineMu` whenever its 1 s cache has expired.
+  Status arrives about 0.75 times a second, so most replies pay for the refresh. On this host
+  `liveSessions` alone takes p50 0.44 ms, p99 9.7 ms and max 23.5 ms. Of the 176 windows whose
+  status dispatch max reached 20 ms, **111 had no lock wait even half that size**: the refresh
+  was slow on its own. The other 65 also waited on a lock: `machine` (5,835 contended waits,
+  worst-window p99 221 ms) or `lease`.
+- **The lease lock is the worst-held lock in the daemon.** It had 126,589 contended
+  acquisitions in the week. The typical window's p99 wait is 0.92 ms, but the worst window's
+  is **4,791 ms**: at 12-05T16:37Z, just after an 8-minute sleep, with the run queue at 64
+  per core and calibration probing. `Table.Reap()` runs every 2 s and holds the table lock
+  while it calls `Liveness.Alive` (a process lookup) for every registered session and every
+  confirmed lease. On some leases it also reaches `Liveness.Working`, a glob over
+  `~/.claude/projects/*` plus a file read. Under saturation the holder is descheduled with the
+  lock still held, and every acquire waits behind it.
+- **`finish`'s 648 ms is the client, not the daemon.** Its slow window spent 521 ms in
+  `write`, meaning the hook process was slow to read its reply. It has no deadline to miss.
+
+### The gate's budget (clause 4): outside, fix filed
+
+The gate's deadline is 100 ms. The clause requires 30 ms of headroom, so acquire's p99 while
+loaded must stay under 70 ms. Counting any window the machine was loaded in (the busy label,
+or any traced second above the cut: 74 windows, n=228), **the worst p99 is 114.37 ms**. That is
+a single acquire in the 12-05T16:37Z window, dispatch 114.09 ms and `sched` 0.06 ms. Acquire's
+handler takes the lease lock several times. The window's other locks waited at most 21.5 ms
+(`machine`), and the lease lock waited 4.8 s in this window, so the lease lock is almost
+certainly what held this acquire up. The log cannot tie one reply to one wait. The daemon
+labelled it calm, but 36% of the window's traced seconds were above the cut. Every other loaded window's acquire p99 is under 2.5 ms.
+
+So the gate is affected, rarely: once in 924 acquires, and the trigger was a wake from sleep
+into a saturated machine. It failed open, as designed, so the spawn ran ungoverned and no
+session stalled. Acquire is also used by `request_build`, and the latency line does not say
+which client asked, so this may not have been a spawn at all. The gate reports a timeout only
+to its own stderr, so whether it gave up cannot be confirmed from the log.
+
+- **GOV-B82** moves `Reap`'s liveness checks out from under the lease lock: snapshot under the
+  lock, check outside it, then re-lock and drop only what is unchanged. It is the fix clause 4
+  asks for, and it re-measures a week after release.
+- **GOV-B83** takes the registry refresh off status's request path. Status would read a cached
+  snapshot without the lock, and refresh it on demand outside the request. That is the fix for
+  clause 3's main cause. It doesn't affect the gate, but it is most of the 336 missed status
+  lines.
+
+Raising the daemon's QoS class was not needed. `sched` shows the daemon is scheduled
+promptly. What is slow is the work it does while holding a lock.
