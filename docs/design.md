@@ -1,7 +1,8 @@
 # claude-governor — design
 
-**Status:** shipped, and public since v0.1.1 (Homebrew tap and plugin marketplace); current
-release v0.1.2. **Owner:** Peter. **Last revised:** 2026-11-01.
+**Status:** shipped, and public since v0.1.1 (Homebrew tap and plugin marketplace). The current
+release is the newest entry in `CHANGELOG.md`, and this file's last revision is in its git
+history. **Owner:** Peter.
 **Scope:** tier one (one machine) is built, and is what this document specifies. Tier two is
 designed, seamed for, and not built — see section 12.
 

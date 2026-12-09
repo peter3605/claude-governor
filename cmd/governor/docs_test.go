@@ -340,3 +340,28 @@ func TestEveryDocsFileIsIndexed(t *testing.T) {
 		t.Error("docs/README.md has no index lines; this test has stopped testing anything")
 	}
 }
+
+// design.md's header once read "current release v0.1.2 ... Last revised: 2026-11-01" sixteen
+// releases later (GOV-B87). A version or a date there is one more thing every release PR must
+// remember to touch, so the header names neither: CHANGELOG.md and git history carry both.
+// "public since v0.1.1" is a fixed historical fact and stays.
+func TestDesignHeaderNamesNoCurrentReleaseOrRevisionDate(t *testing.T) {
+	text := readDoc(t, "design.md")
+	end := strings.Index(text, "\n\n")
+	if end < 0 {
+		t.Fatal("design.md has no header block")
+	}
+	end = strings.Index(text[end+2:], "\n\n") + end + 2 // title, then the status block
+	header := text[:end]
+	if strings.Contains(header, "Last revised") {
+		t.Errorf("design.md header names a revision date; git history carries it:\n%s", header)
+	}
+	if m := regexp.MustCompile(`\d{4}-\d{2}-\d{2}`).FindString(header); m != "" {
+		t.Errorf("design.md header names a date %s, which goes stale:\n%s", m, header)
+	}
+	for _, v := range regexp.MustCompile(`v\d+\.\d+\.\d+`).FindAllString(header, -1) {
+		if v != "v0.1.1" {
+			t.Errorf("design.md header names release %s; the current release lives in CHANGELOG.md:\n%s", v, header)
+		}
+	}
+}
