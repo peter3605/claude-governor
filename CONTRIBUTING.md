@@ -297,9 +297,10 @@ contributor does not need it.
 ## Releasing
 
 A release is a tag. Pushing `vX.Y.Z` runs `.github/workflows/release.yml`, which takes the
-release notes from [CHANGELOG.md](CHANGELOG.md), builds the four binaries, publishes the
-GitHub release, and then tests the published release and its Homebrew formula on clean macOS
-machines. The Homebrew tap is then updated by hand. The whole procedure:
+release notes from [CHANGELOG.md](CHANGELOG.md), builds the four binaries, attaches them to a
+**draft** GitHub release, tests that draft's install script and Homebrew formula on clean macOS
+machines, and publishes the release only if both checks pass (GOV-B86). The Homebrew tap is then
+updated by hand. The whole procedure:
 
 ### 1. Write the CHANGELOG entry, and merge it before you tag
 
@@ -355,7 +356,7 @@ are annotated; v0.1.2 was pushed as a lightweight tag by mistake. Do not repeat 
 Tag only a commit whose CI is green. The release workflow does not run the test suite; it
 trusts that `main` already did.
 
-### 3. Watch `release.yml`, all five jobs
+### 3. Watch `release.yml`, all six jobs
 
 ```sh
 gh run list --workflow release --limit 1
@@ -367,33 +368,38 @@ gh run watch <run-id>
 - **`build`** builds `governor-<os>-<arch>` for darwin and linux, arm64 and amd64, with the
   version stamped from the tag (`governor version` prints `governor X.Y.Z`). darwin is built
   on `macos-latest` with cgo **on**; linux is built with cgo off, so it is static.
-- **`publish`** writes `checksums.txt` (sha256 of every binary), generates `governor.rb`
+- **`draft`** writes `checksums.txt` (sha256 of every binary), generates `governor.rb`
   from that file with `tools/brewformula`, writes `install.sh` with this tag as its `VERSION`
-  default (GOV-B74), and attaches all of it to a GitHub release whose body is the `notes` job's
-  output. The one-liner fetches `releases/latest/download/install.sh`, so from this moment the
-  release is live for anyone running it.
-- **`clean-macos`** runs **after** `publish`, against the release as published. On a fresh
-  macOS runner with a fresh `HOME`, **the release's own `install.sh`, fetched from
-  `releases/latest/download` and checked to be pinned to this tag**, verifies the binary
-  against `checksums.txt` with macOS's `shasum`, installs it and passes everything in
-  `scripts/clean-install-in-container.sh`: the exact §13.3 file set, `governor doctor`
-  exiting 0 or 3 with exactly `sessions` and `spawn` unverified, a reinstall over a running
-  install, **thermal is not `unknown`** (the release's darwin binary really was built with
-  cgo), and a byte-identical uninstall. `scripts/installsh-refusals.sh` then serves a local
-  copy of the release with a mismatched `checksums.txt` and with none, and the same script
-  must refuse both and install nothing.
-- **`homebrew-macos`** also runs **after** `publish`, on its own fresh macOS runner. **The
-  release's own `governor.rb`**, downloaded from this tag's release and placed in a throwaway
-  local tap that the job trusts (`brew trust`, which current Homebrew requires before it will
-  load a formula from a tap), passes `brew style` and `brew audit --strict`, installs, passes
+  default (GOV-B74), and attaches all of it to a **draft** GitHub release whose body is the
+  `notes` job's output. A draft is invisible to anonymous requests, so nothing a stranger runs
+  (the one-liner, Homebrew, the marketplace plugin) can reach it yet.
+- **`clean-macos`** runs against the draft. It downloads the draft's assets with the workflow
+  token (`scripts/release-assets.sh`, by release id, since a draft has no public URL) and
+  `scripts/release-candidate-check.sh` serves them unmodified over local TLS in GitHub's layout.
+  On a fresh macOS runner with a fresh `HOME`, **the release's own `install.sh`, checked to be
+  pinned to this tag**, fetches from `releases/download/<tag>/` through `GOVERNOR_BASE_URL`,
+  verifies the binary against `checksums.txt` with macOS's `shasum`, installs it and passes
+  everything in `scripts/clean-install-in-container.sh`: the exact §13.3 file set,
+  `governor doctor` exiting 0 or 3 with exactly `sessions` and `spawn` unverified, a reinstall
+  over a running install, **thermal is not `unknown`** (the release's darwin binary really was
+  built with cgo), and a byte-identical uninstall. `scripts/installsh-refusals.sh` then serves
+  the same binary with a mismatched `checksums.txt` and with none, and the same script must
+  refuse both and install nothing.
+- **`homebrew-macos`** also runs against the draft, on its own fresh macOS runner. **The
+  release's own `governor.rb`**, placed in a throwaway local tap that the job trusts
+  (`brew trust`, which current Homebrew requires before it will load a formula from a tap),
+  passes `brew style` and `brew audit --strict`. Its URLs 404 while the release is a draft, so
+  the draft's binary is put in Homebrew's download cache (`brew --cache`), where brew checks it
+  against the formula's sha256 as it would a download. The formula then installs, passes
   `brew test`, and the installed binary prints `governor X.Y.Z`.
+- **`publish`** runs only when both checks passed. It takes the release out of draft, and from
+  that moment it is live for anyone running the one-liner. For a real (not pre-release) tag it
+  then checks that `releases/latest/download/install.sh` is this release's pinned copy.
 
-It needs the repository to be public, because it downloads from `releases/latest` exactly as a
-stranger would.
-
-A failure in either `clean-macos` or `homebrew-macos` means the release is bad: go to step 6.
-(v0.1.2's `clean-macos` failed only because the job did not yet trust its throwaway tap. That
-is fixed, so a red Homebrew check is real now.)
+A failure in either `clean-macos` or `homebrew-macos` means the release is bad and is **not
+published**: `publish` is skipped and the draft stays where only maintainers can see it. Go to
+step 6. (v0.1.2's `clean-macos` failed only because the job did not yet trust its throwaway tap.
+That is fixed, so a red Homebrew check is real now.)
 
 ### 4. Copy that release's `governor.rb` into the tap
 
@@ -412,7 +418,8 @@ git commit -m "governor X.Y.Z"
 git push
 ```
 
-Copy a formula only after `clean-macos` and `homebrew-macos` have both passed. The tap's history starts at 0.1.1 because v0.1.0's formula failed its own audit and
+Copy a formula only from a release that `publish` made public, which it does only after
+`clean-macos` and `homebrew-macos` have both passed. The tap's history starts at 0.1.1 because v0.1.0's formula failed its own audit and
 was never copied.
 
 This step is manual on purpose. Automating it would mean storing a token with write access to
@@ -440,15 +447,22 @@ so it always serves whatever version is installed.
 
 ### 6. When `clean-macos` or `homebrew-macos` fails: a new patch tag, never a re-tag
 
-By the time those two jobs run, the release is already published. `releases/latest` points at
-it, and someone may already have installed it. **Never move or re-push a tag**, and never
-replace a release's assets. A tag that changes meaning under people who already fetched it is
-worse than a bad release. Instead:
+Since GOV-B86 a failed check leaves the release an unpublished draft: `releases/latest` still
+points at the previous release, and nobody outside the repository can have installed it. The
+tag, though, is already pushed and public. **Never move or re-push a tag**, and never replace a
+draft's assets to rescue it. A tag that changes meaning under people who already fetched it is
+worse than a skipped version number. Instead:
 
-1. Leave the bad release where it is, and do not copy its formula into the tap.
+1. Leave the draft unpublished, and do not copy its formula into the tap. Deleting the draft
+   (`gh release delete vX.Y.Z --yes`, without `--cleanup-tag`) is fine; the tag stays.
 2. Fix the problem on `main` through a normal pull request.
 3. Run this procedure again from step 1 for the next patch version: its CHANGELOG entry says
-   what was wrong with the bad release, as [0.1.1's](CHANGELOG.md#011---2026-10-29) does.
+   what was wrong with the version that never shipped, as [0.1.1's](CHANGELOG.md#011---2026-10-29)
+   does.
+
+Before GOV-B86 the checks ran after publishing, so a failure meant a bad release was already
+out. v0.1.16 is the last such case: its `clean-macos` failed after it was published, it was
+never tapped, and v0.1.17 carried its fix.
 
 **The worked example is v0.1.0 to v0.1.1.** v0.1.0 published all four binaries, and then
 `clean-macos` failed: the generated `governor.rb` carried a redundant `version` line, which
@@ -462,9 +476,10 @@ the tap. v0.1.0 was left as it was.
 `release.yml` runs only on a tag, so a broken edit to it would otherwise first show up on a
 real release. Test it with a throwaway **pre-release** tag instead: any tag with a semver
 suffix, such as `v0.1.3-rc.1`. The release it publishes is marked as a pre-release, which
-`releases/latest` skips, so `install.sh` and Homebrew users never see it. `clean-macos` is
-skipped for it, because it would only test the previous release; `homebrew-macos` still runs,
-because it installs the formula attached to the pre-release itself.
+`releases/latest` skips, so `install.sh` and Homebrew users never see it. Both clean-machine
+checks run for it, because they test the draft's own assets rather than `releases/latest`; only
+`publish`'s `releases/latest` check is skipped. Each such test costs two macOS runs, at 10x
+minutes on this account, so prove a change once rather than in a loop.
 
 ```sh
 git switch -c release-test origin/main      # plus the release.yml change under test

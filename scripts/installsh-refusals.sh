@@ -3,8 +3,8 @@
 #
 #   scripts/installsh-refusals.sh <install.sh> <binary: a path or an https URL>
 #
-# A published release cannot serve a wrong digest, so release.yml's clean-macos job runs this
-# against a local copy of the release it just published: the real binary, served over TLS beside
+# A real release cannot serve a wrong digest, so release.yml's clean-macos job runs this (through
+# scripts/release-candidate-check.sh) against a local copy of the draft release: the real binary, served over TLS beside
 # a checksums.txt that lists someone else's digest, and then beside no checksums.txt at all.
 # Each run must exit non-zero, say why in one line, and leave nothing installed.
 #
