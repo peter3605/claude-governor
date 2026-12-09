@@ -76,10 +76,20 @@ jobs:
           path: governor-${{ matrix.goos }}-${{ matrix.goarch }}
           if-no-files-found: error
 
-  publish:
-    name: publish release
+  # THE ORDER IS THE POINT (GOV-B86). The release is created as a DRAFT here, both clean-machine
+  # checks run against the draft's own assets, and only `publish` below makes it public, once
+  # both have passed. Until GOV-B86 this job published at once and the checks ran after it, so a
+  # failing check meant a bad release was already releases/latest: v0.1.16 sat published and
+  # never tapped while v0.1.17 carried its fix.
+  #
+  # A draft is invisible to anonymous requests (install.sh, Homebrew, the marketplace plugin all
+  # 404 on it), so nothing a stranger runs can reach this release before `publish`.
+  draft:
+    name: draft release
     needs: build
     runs-on: ubuntu-latest
+    outputs:
+      id: ${{ steps.release.outputs.id }}
     steps:
       - uses: actions/checkout@v4
       # The binaries only. The notes go to their own directory: everything in dist/ is attached
@@ -122,88 +132,79 @@ jobs:
       - name: homebrew formula
         # Generated from THIS release's checksums.txt (tools/brewformula), so the tap's version
         # and digests cannot drift from the artefacts beside them. The tap repository carries a
-        # copy of this file; clean-macos below installs it before anyone else does.
+        # copy of this file, copied by hand only after `publish` (CONTRIBUTING.md, Releasing).
         run: go run ./tools/brewformula -version "${GITHUB_REF_NAME#v}" -checksums dist/checksums.txt > dist/governor.rb
-      # A tag with a semver pre-release suffix (v0.1.3-rc.1) publishes a GitHub PRE-release.
-      # releases/latest skips pre-releases, so install.sh and every stranger keep the last real
-      # release. That is what makes a throwaway tag a safe way to test this workflow.
+      # A tag with a semver pre-release suffix (v0.1.3-rc.1) becomes a GitHub PRE-release when
+      # published. releases/latest skips pre-releases, so install.sh and every stranger keep the
+      # last real release. That is what makes a throwaway tag a safe way to test this workflow.
       - uses: softprops/action-gh-release@v2
+        id: release
         with:
           files: dist/*
           body_path: notes/notes.md
+          draft: true
           prerelease: ${{ contains(github.ref_name, '-') }}
 
-  # The clean-macOS half of GOV-19's Done-when, against the release as PUBLISHED — the only way
-  # to test install.sh unmodified, because it fetches releases/latest. Tag-only, because macOS
-  # minutes carry a 10x multiplier on this account; it runs once per release, not per push.
+  # The clean-macOS half of GOV-19's Done-when, against the DRAFT release's own assets. Tag-only,
+  # because macOS minutes carry a 10x multiplier on this account; it runs once per release.
   #
-  # A fresh runner VM and a fresh HOME stand in for a stranger's machine. It needs the repository
-  # PUBLIC: while it is private, raw.githubusercontent.com and releases/latest both 404 here,
-  # and this job fails rather than passing on nothing.
+  # A fresh runner VM and a fresh HOME stand in for a stranger's machine. The draft's assets are
+  # downloaded with the workflow token (by release id: a draft has no public URL, and the
+  # by-tag lookup does not return drafts), then served unmodified over local TLS by
+  # scripts/release-candidate-check.sh, so the release's own pinned install.sh fetches them from
+  # releases/download/<tag>/ exactly as it will once published.
   #
-  # It runs AFTER publish, so a failure here means a bad release is already out. That is the
-  # price of testing the real download path; the fix is a new patch tag, not a re-run.
-  #
-  # Skipped for a pre-release tag: install.sh fetches releases/latest, which a pre-release is
-  # not, so this job would test the previous release and pass on it. The Homebrew check is the
-  # separate homebrew-macos job below, which is not skipped.
+  # Because nothing here reads releases/latest any more, it runs on a pre-release tag too.
   clean-macos:
-    name: clean macOS install from the published release
-    needs: publish
-    if: ${{ !contains(github.ref_name, '-') }}
+    name: clean macOS install from the draft release
+    needs: draft
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: install.sh unmodified, doctor, reinstall, uninstall byte-identical
+      - name: download the draft's assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.draft.outputs.id }}
+        run: bash scripts/release-assets.sh "$RELEASE_ID" "$RUNNER_TEMP/dist"
+      - name: install.sh unmodified, doctor, reinstall, uninstall byte-identical, refusals
         # A short HOME: the daemon's socket lives under it and macOS caps sockaddr_un at 104
         # bytes, which a $TMPDIR-based path can exceed (transport.MaxSocketPath).
         #
-        # The script is the documented one-liner's, from releases/latest/download, so this is
-        # also the good-checksum case on macOS (shasum, no sha256sum): the published binary is
-        # verified against the published checksums.txt before it runs (GOV-B74).
+        # This is also the good-checksum case on macOS (shasum, no sha256sum): the draft's binary
+        # is verified against the draft's checksums.txt before it runs (GOV-B74), and then a
+        # mismatched and a missing checksums.txt must both be refused.
         run: |
           export HOME="$(mktemp -d /tmp/h.XXXXXX)"
-          curl -fsSL --proto '=https' --tlsv1.2 \
-            "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install.sh" \
-            -o "$RUNNER_TEMP/install.sh"
-          grep -qx 'VERSION="${GOVERNOR_VERSION:-'"${GITHUB_REF_NAME}"'}"' "$RUNNER_TEMP/install.sh" || {
-            echo "releases/latest/download/install.sh is not pinned to ${GITHUB_REF_NAME}" >&2
-            exit 1
-          }
-          INSTALL_SH="$RUNNER_TEMP/install.sh" sh scripts/clean-install-in-container.sh
-      - name: install.sh refuses a mismatched and a missing checksums.txt
-        # A published release cannot serve a bad digest, so this half runs against a local copy
-        # of this release (scripts/installsh-refusals.sh), with the macOS shasum doing the check.
-        run: |
-          export HOME="$(mktemp -d /tmp/h.XXXXXX)"
-          bash scripts/installsh-refusals.sh "$RUNNER_TEMP/install.sh" \
-            "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/governor-darwin-arm64"
+          bash scripts/release-candidate-check.sh "$RUNNER_TEMP/dist" "$GITHUB_REF_NAME"
 
-  # The release's own governor.rb, on a fresh macOS runner. A job of its own rather than a step of
-  # clean-macos because, unlike install.sh, it downloads from THIS tag's release, not from
-  # releases/latest — so it is valid on a pre-release tag too, and a throwaway pre-release is how
-  # a change to it gets tested (CONTRIBUTING.md, "Testing a change to release.yml").
+  # The draft release's own governor.rb, on a fresh macOS runner. A job of its own rather than a
+  # step of clean-macos so the two run in parallel and fail separately.
   #
-  # Like clean-macos it runs after publish: a failure means a bad release is already out, and the
-  # fix is a new patch tag. Do NOT drop this job to make a run green — it is the check that caught
-  # v0.1.0's formula failing its own audit.
+  # The formula's urls point at releases/download/<tag>/, which 404 while the release is a draft.
+  # So the draft's binary is put where Homebrew caches that url's download (`brew --cache`), and
+  # brew uses it after checking it against the formula's sha256: the formula is installed
+  # byte-for-byte as published, never rewritten. Do NOT drop this job to make a run green — it is
+  # the check that caught v0.1.0's formula failing its own audit.
   homebrew-macos:
     name: the Homebrew formula installs the same version
-    needs: publish
+    needs: draft
     runs-on: macos-latest
     steps:
+      - uses: actions/checkout@v4
+      - name: download the draft's assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.draft.outputs.id }}
+        run: bash scripts/release-assets.sh "$RELEASE_ID" "$RUNNER_TEMP/dist"
       - name: style, audit --strict, install, test, version
         # brew style and audit refuse a formula outside a tap, so a throwaway local tap holds it.
         # The marketplace route needs no job of its own: its plugin downloads THIS release's
-        # binary and verifies it against the checksums.txt published above (design.md 13.2a),
+        # binary and verifies it against the checksums.txt attached above (design.md 13.2a),
         # and plugintree_test.go runs that download, against a local server, on every push.
         run: |
           version="${GITHUB_REF_NAME#v}"
-          curl -fsSL --proto '=https' --tlsv1.2 \
-            "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/governor.rb" \
-            -o "$RUNNER_TEMP/governor.rb"
           brew tap-new --no-git local/governor
-          cp "$RUNNER_TEMP/governor.rb" "$(brew --repository local/governor)/Formula/governor.rb"
+          cp "$RUNNER_TEMP/dist/governor.rb" "$(brew --repository local/governor)/Formula/governor.rb"
           # Current Homebrew refuses to load a formula from an untrusted tap ("Refusing to load
           # formula local/governor/governor from untrusted tap", v0.1.2), and tap-new does not
           # trust the tap it creates. Trust exactly this one formula, not the whole tap.
@@ -217,7 +218,42 @@ jobs:
           fi
           brew style local/governor/governor
           brew audit --strict --formula local/governor/governor
+          # The draft's url is not public yet: seed brew's download cache with the draft's binary
+          # for this runner's architecture. brew still checks it against the formula's sha256.
+          case "$(uname -m)" in arm64) arch=arm64 ;; *) arch=amd64 ;; esac
+          cached="$(brew --cache --formula local/governor/governor)"
+          mkdir -p "$(dirname "$cached")"
+          cp "$RUNNER_TEMP/dist/governor-darwin-$arch" "$cached"
+          brew fetch --formula local/governor/governor
           brew install local/governor/governor
           brew test local/governor/governor
           "$(brew --prefix)/bin/governor" version | tee "$RUNNER_TEMP/version.txt"
           grep -qx "governor ${version}" "$RUNNER_TEMP/version.txt"
+
+  # Only now is the release made public, and only if BOTH clean-machine checks passed: `needs`
+  # skips this job when either fails, and a failed check leaves an unpublished draft that no
+  # stranger can reach. The fix for a failed check is still a new patch tag, never a moved tag
+  # (CONTRIBUTING.md, Releasing, step 6).
+  publish:
+    name: publish release
+    needs: [draft, clean-macos, homebrew-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - name: publish the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.draft.outputs.id }}
+        run: gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" -F draft=false --jq '.html_url'
+      - name: releases/latest serves this release's pinned install.sh
+        # The one check of the PUBLIC download path, now that there is one. It is cheap (ubuntu,
+        # two small files) and runs after the release is out, so a failure here is a finding about
+        # GitHub's serving, not a bad artefact: everything it serves was checked above.
+        # Pre-releases are not latest, so they skip it.
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: |
+          curl -fsSL --proto '=https' --tlsv1.2 --retry 5 --retry-all-errors \
+            "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install.sh" -o install.sh
+          grep -qx 'VERSION="${GOVERNOR_VERSION:-'"${GITHUB_REF_NAME}"'}"' install.sh || {
+            echo "releases/latest/download/install.sh is not pinned to ${GITHUB_REF_NAME}" >&2
+            exit 1
+          }

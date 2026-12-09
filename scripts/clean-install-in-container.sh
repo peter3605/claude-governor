@@ -11,10 +11,12 @@
 #   GOVERNOR_BASE_URL         where the artefact is served from
 #   CURL_CA_BUNDLE            the CA for that server, so --proto '=https' stays honest
 #
-# GOV-19 ALSO RUNS IT ON A CLEAN macOS RUNNER, against the PUBLISHED release, from release.yml.
-# There it is given INSTALL_SH (install.sh as fetched from the tag) and NO GOVERNOR_BASE_URL, so
-# install.sh downloads from releases/latest exactly as a stranger's would, and HOME is a fresh
-# directory. On darwin it additionally refuses a thermally blind binary (see the end).
+# GOV-19 ALSO RUNS IT ON A CLEAN macOS RUNNER, from release.yml, against the DRAFT release before
+# it is published (GOV-B86). scripts/release-candidate-check.sh serves the draft's assets over
+# local TLS and gives it INSTALL_SH (the release's own install.sh, pinned to the tag) and a
+# GOVERNOR_BASE_URL pointing at that server, and HOME is a fresh directory. With no
+# GOVERNOR_BASE_URL at all it would install from the published release, as a stranger's would.
+# On darwin it additionally refuses a thermally blind binary (see the end).
 #
 # POSIX sh: the image is deliberately minimal and may not have bash.
 
