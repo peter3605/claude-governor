@@ -49,7 +49,7 @@ import (
 // subagents by 2026-11-23 the life was p50 6.4 min, p90 30.2 min, max 731.6 min, and 10.3%
 // outlived 30 min. Of the 23 agent leases the TTL reaped, 22 were still running and one was a
 // lost SubagentStop. So the TTL stays 30 min as the backstop for that one, and a lease whose
-// subagent can be shown still working is renewed at the TTL instead of reaped (renewsLocked).
+// subagent can be shown still working is renewed at the TTL instead of reaped (renews).
 const (
 	DefaultTentativeTTL = 30 * time.Second
 	DefaultConfirmedTTL = 30 * time.Minute
@@ -171,6 +171,10 @@ type Session struct {
 	BoostedUntil time.Time
 	// StartedAt is when the session registered.
 	StartedAt time.Time
+	// reg is stamped from the table's own counter each time the session registers, so the
+	// reaper can tell a registration it found dead from one that replaced it while it was
+	// asking Liveness with the lock released (GOV-B82). Boost and boost expiry keep it.
+	reg uint64
 }
 
 // Options configure a Table. The zero value of each field takes the documented default.
@@ -217,6 +221,8 @@ type Table struct {
 	// not the current caller still counts as contending for fair share. Swept by Reap.
 	demanding map[string]time.Time
 	seq       uint64
+	// regSeq stamps Session.reg.
+	regSeq uint64
 	// weight is the sum of every held lease's Weight, maintained incrementally so that
 	// admission does not walk the table. It is the authority on what is held; len(byID) is
 	// only ever a count of entries.
@@ -1140,6 +1146,8 @@ func (t *Table) StartSession(s Session) {
 	if s.StartedAt.IsZero() {
 		s.StartedAt = t.opt.Now()
 	}
+	t.regSeq++
+	s.reg = t.regSeq
 	t.sessions[s.ID] = s
 }
 
@@ -1156,7 +1164,7 @@ func (t *Table) StartSession(s Session) {
 // Only an UNKNOWN session is adopted, never an update, because the caller holds less than
 // SessionStart did: no weight and no boost. Overwriting a registered session would quietly
 // reset a boost somebody set. A session without a PID is refused, because the reaper skips
-// sessions with no PID (deadSessionsLocked), so adopting one would keep it in the table
+// sessions with no PID (deadSessions), so adopting one would keep it in the table
 // for the rest of this daemon's life.
 func (t *Table) AdoptSession(s Session) bool {
 	if s.ID == "" || s.PID <= 0 {
@@ -1174,6 +1182,8 @@ func (t *Table) AdoptSession(s Session) bool {
 	if s.StartedAt.IsZero() {
 		s.StartedAt = t.opt.Now()
 	}
+	t.regSeq++
+	s.reg = t.regSeq
 	t.sessions[s.ID] = s
 	return true
 }
@@ -1186,45 +1196,87 @@ func (t *Table) AdoptSession(s Session) bool {
 // mechanism the budget's correctness actually rests on.
 //
 // It returns what it dropped and why, for the daemon's release log (GOV-B29).
+//
+// IT ASKS LIVENESS WITH THE LOCK RELEASED (GOV-B82). Liveness is a process lookup per session
+// and per confirmed lease, and Working can glob ~/.claude/projects and read a file. GOV-B67
+// measured what holding t.mu across that costs: under saturation the reaper is descheduled
+// with the lock held, and every Acquire queues behind it — a worst-window p99 wait of 4.8 s on
+// lock=lease, and one acquire of 114 ms on daemon time alone, past the gate's 100 ms deadline.
+// So a pass runs in three steps:
+//
+//  1. Under the lock, copy every registered session and every lease, by value.
+//  2. With the lock released, decide each lease against those copies. Every Liveness call
+//     happens here, and only here.
+//  3. Under the lock again, apply only the decisions whose inputs still hold. A lease is
+//     touched only if it is the same lease (pointer, not ID) and NOTHING on it has changed
+//     since the copy; a session is forgotten only if it is the same registration. Anything
+//     that moved in the window is left for the next pass, two seconds later — leaving a lease
+//     costs at most one pass, dropping a live one double-counts the budget.
+//
+// Every drop in step 3 happens under one hold of the lock, through dropLocked, so the running
+// weight is never seen half-updated.
 func (t *Table) Reap() []Released {
+	// Step 1: snapshot.
+	t.mu.Lock()
+	now := t.opt.Now()
+	live := t.opt.Liveness
+	sessions := make([]Session, 0, len(t.sessions))
+	for _, s := range t.sessions {
+		sessions = append(sessions, s)
+	}
+	cands := make([]reapCandidate, 0, len(t.byID))
+	for _, l := range t.byID {
+		cands = append(cands, reapCandidate{at: l, was: *l})
+	}
+	t.mu.Unlock()
+
+	// Step 2: ask, unlocked. Nothing here may read or write the table.
+	deadSnap := deadSessions(live, sessions)
+	dead := make(map[string]bool, len(deadSnap))
+	for id := range deadSnap {
+		dead[id] = true
+	}
+	for i := range cands {
+		cands[i].v = t.decide(cands[i].was, now, dead, live)
+	}
+
+	// Step 3: apply what still holds.
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	now := t.opt.Now()
-	dead := t.deadSessionsLocked()
+	// A session is dead only if the registration found dead is still the one registered. One
+	// that re-registered in the window, or ended and started again under the same ID, is a
+	// session this pass knows nothing about.
+	gone := map[string]bool{}
+	for id, was := range deadSnap {
+		if cur, ok := t.sessions[id]; ok && cur.reg == was.reg && cur.PID == was.PID &&
+			cur.PIDStarted.Equal(was.PIDStarted) {
+			gone[id] = true
+		}
+	}
+
 	var dropped []Released
-	for _, l := range t.snapshotLeasesLocked() {
-		var why string
-		switch {
-		case !l.ExpiresAt.IsZero() && now.After(l.ExpiresAt):
-			// A backgrounded build's task is asked about BEFORE the clock decides (GOV-B43):
-			// an ended task is a task end, a running one is renewed up to the ceiling. Every
-			// other lease keeps the order it had: expiry first.
-			if isBackgroundBuild(l) && t.opt.Liveness != nil && !dead[l.Session] &&
-				!t.opt.Liveness.Alive(*l) {
-				why = "task-ended"
-				break
-			}
-			if t.renewsLocked(l, dead) {
-				l.RenewedAt = now
-				l.ExpiresAt = now.Add(t.opt.ConfirmedTTL)
-				continue
-			}
-			if t.renewsBuildLocked(l, dead, now) {
-				l.RenewedAt = now
-				l.ExpiresAt = now.Add(t.opt.BuildTTL)
-				if limit := l.GrantedAt.Add(t.opt.BackgroundBuildCeiling); l.ExpiresAt.After(limit) {
-					l.ExpiresAt = limit
-				}
-				continue
-			}
-			why = "expired"
-			if isBackgroundBuild(l) && !l.RenewedAt.IsZero() {
-				// It was renewed because its task was still running, and now the ceiling,
-				// not the TTL, is what ends it. Named apart so the log tells the two apart.
-				why = "ceiling"
-			}
-			if l.Kind == Agent && l.State == Tentative && !dead[l.Session] {
+	for _, c := range cands {
+		if c.v.act == reapKeep {
+			continue
+		}
+		// The same lease, unchanged. Comparing the whole value rather than the fields that
+		// decided is deliberate: confirm, renew, MarkBackground and release all change some
+		// field, and any of them changes which rule applies.
+		if t.byID[c.was.ID] != c.at || *c.at != c.was {
+			continue
+		}
+		// Its decision read its session as dead, and that session has since come back.
+		if dead[c.was.Session] && !gone[c.was.Session] {
+			continue
+		}
+		l := c.at
+		switch c.v.act {
+		case reapRenew:
+			l.RenewedAt = now
+			l.ExpiresAt = c.v.expires
+		case reapDrop:
+			if c.v.lapse {
 				// Its spawn may only be late, not abandoned (GOV-B55): keep enough to
 				// reinstate it, at no weight, for a SubagentStart still to come.
 				t.lapsed[l.Session] = append(t.lapsed[l.Session], lapse{
@@ -1233,24 +1285,13 @@ func (t *Table) Reap() []Released {
 					at: now,
 				})
 			}
-		case dead[l.Session]:
-			why = "session-dead"
-		case l.State == Confirmed && t.opt.Liveness != nil && !t.opt.Liveness.Alive(*l):
-			why = "owner-dead"
-			if l.Kind == Build && l.BackgroundTask != "" {
-				// Its holder is a background task, not a process (GOV-B41). Named apart so
-				// the release log tells a finished background build from a dead session.
-				why = "task-ended"
-			}
-		default:
-			continue
+			dropped = append(dropped, t.dropLocked(l, c.v.why))
 		}
-		dropped = append(dropped, t.dropLocked(l, why))
 	}
 	// A session whose process is gone is not coming back, and leaving it registered would
 	// have the reaper stat a dead PID every two seconds forever and have status keep
 	// reporting a holder that no longer exists.
-	for id := range dead {
+	for id := range gone {
 		delete(t.sessions, id)
 		delete(t.pending, id)
 		delete(t.lapsed, id)
@@ -1279,7 +1320,77 @@ func (t *Table) Reap() []Released {
 	return dropped
 }
 
-// renewsLocked reports whether a lease that has reached its TTL should be renewed rather than
+// reapCandidate is one lease as Reap's snapshot saw it: the table's own pointer, a copy of
+// its value at the snapshot, and what the unlocked step decided about that copy.
+type reapCandidate struct {
+	at  *Lease
+	was Lease
+	v   reapVerdict
+}
+
+type reapAction int
+
+const (
+	reapKeep reapAction = iota
+	reapRenew
+	reapDrop
+)
+
+// reapVerdict is what the reaper decided about one lease, before it is applied.
+type reapVerdict struct {
+	act reapAction
+	// why names a drop for the release log.
+	why string
+	// expires is a renewal's new ExpiresAt.
+	expires time.Time
+	// lapse is set on a dropped tentative Agent lease whose SubagentStart may still come.
+	lapse bool
+}
+
+// decide is the reaper's rule for one lease, run on a copy with the table's lock released.
+// It reads only its arguments and t.opt, which is fixed at NewTable, so it may call Liveness.
+func (t *Table) decide(l Lease, now time.Time, dead map[string]bool, live Liveness) reapVerdict {
+	switch {
+	case !l.ExpiresAt.IsZero() && now.After(l.ExpiresAt):
+		// A backgrounded build's task is asked about BEFORE the clock decides (GOV-B43):
+		// an ended task is a task end, a running one is renewed up to the ceiling. Every
+		// other lease keeps the order it had: expiry first.
+		if isBackgroundBuild(&l) && live != nil && !dead[l.Session] && !live.Alive(l) {
+			return reapVerdict{act: reapDrop, why: "task-ended"}
+		}
+		if renews(l, dead, live) {
+			return reapVerdict{act: reapRenew, expires: now.Add(t.opt.ConfirmedTTL)}
+		}
+		if t.renewsBuild(l, dead, now, live) {
+			exp := now.Add(t.opt.BuildTTL)
+			if limit := l.GrantedAt.Add(t.opt.BackgroundBuildCeiling); exp.After(limit) {
+				exp = limit
+			}
+			return reapVerdict{act: reapRenew, expires: exp}
+		}
+		why := "expired"
+		if isBackgroundBuild(&l) && !l.RenewedAt.IsZero() {
+			// It was renewed because its task was still running, and now the ceiling,
+			// not the TTL, is what ends it. Named apart so the log tells the two apart.
+			why = "ceiling"
+		}
+		return reapVerdict{act: reapDrop, why: why,
+			lapse: l.Kind == Agent && l.State == Tentative && !dead[l.Session]}
+	case dead[l.Session]:
+		return reapVerdict{act: reapDrop, why: "session-dead"}
+	case l.State == Confirmed && live != nil && !live.Alive(l):
+		why := "owner-dead"
+		if l.Kind == Build && l.BackgroundTask != "" {
+			// Its holder is a background task, not a process (GOV-B41). Named apart so
+			// the release log tells a finished background build from a dead session.
+			why = "task-ended"
+		}
+		return reapVerdict{act: reapDrop, why: why}
+	}
+	return reapVerdict{}
+}
+
+// renews reports whether a lease that has reached its TTL should be renewed rather than
 // reaped: a confirmed Agent lease, in a session that is not dead, whose subagent Liveness can
 // show is still working (GOV-B50).
 //
@@ -1289,14 +1400,14 @@ func (t *Table) Reap() []Released {
 // was releasing live agents, not catching lost hooks (design.md section 5.6e).
 //
 // Only Agent leases here. A foreground Build lease's TTL is the measured control constant of
-// section 5.6, a backgrounded one is renewsBuildLocked's, and a tentative lease has no subagent
+// section 5.6, a backgrounded one is renewsBuild's, and a tentative lease has no subagent
 // yet to ask about.
-func (t *Table) renewsLocked(l *Lease, dead map[string]bool) bool {
+func renews(l Lease, dead map[string]bool, live Liveness) bool {
 	return l.Kind == Agent && l.State == Confirmed && l.AgentID != "" &&
-		!dead[l.Session] && t.opt.Liveness != nil && t.opt.Liveness.Working(*l)
+		!dead[l.Session] && live != nil && live.Working(l)
 }
 
-// renewsBuildLocked reports whether a backgrounded build lease that has reached its TTL
+// renewsBuild reports whether a backgrounded build lease that has reached its TTL
 // should be renewed rather than reaped: its session is not dead, its task file is found and
 // says the task is still running (Liveness.Working), and the ceiling from its grant has not
 // been reached (GOV-B43, design.md section 5.6c).
@@ -1305,20 +1416,21 @@ func (t *Table) renewsLocked(l *Lease, dead map[string]bool) bool {
 // released by the TTL while still running: buqn6b4yz ran about 83 min, btdwgxfg0 about 18 min.
 // Each was ungoverned for the rest of its run. A build whose file is not found is not renewed,
 // so it keeps the 300 s TTL exactly as before.
-func (t *Table) renewsBuildLocked(l *Lease, dead map[string]bool, now time.Time) bool {
-	return isBackgroundBuild(l) && !dead[l.Session] && t.opt.Liveness != nil &&
-		now.Before(l.GrantedAt.Add(t.opt.BackgroundBuildCeiling)) && t.opt.Liveness.Working(*l)
+func (t *Table) renewsBuild(l Lease, dead map[string]bool, now time.Time, live Liveness) bool {
+	return isBackgroundBuild(&l) && !dead[l.Session] && live != nil &&
+		now.Before(l.GrantedAt.Add(t.opt.BackgroundBuildCeiling)) && live.Working(l)
 }
 
 // isBackgroundBuild reports whether l is a Build lease whose command was moved to the
 // background, and whose holder is therefore its task rather than a process (GOV-B41).
 func isBackgroundBuild(l *Lease) bool { return l.Kind == Build && l.BackgroundTask != "" }
 
-// deadSessionsLocked names the registered sessions whose own process is gone.
+// deadSessions names, from a snapshot, the registered sessions whose own process is gone,
+// with the registration that was found dead. It is called with the table's lock released.
 //
 // This is what makes a SIGKILLed session's *tentative* leases collectable (GOV-09). A
 // tentative lease has no owner of its own — OwnerPID is bound at Confirm and nowhere else —
-// so the confirmed-lease liveness check below cannot see it, and before this it waited out
+// so the confirmed-lease liveness check cannot see it, and before this it waited out
 // the full tentative TTL while its session was already gone. Mid-fan-out is exactly the
 // state where that matters: some leases confirmed, one still tentative, and the session
 // killed between the two.
@@ -1332,25 +1444,25 @@ func isBackgroundBuild(l *Lease) bool { return l.Kind == Build && l.BackgroundTa
 // this holder still running?", and a session is just another holder; adding a second method
 // would be a change to the tier-two contract for no gain, since a heartbeat implementation
 // answers both from the same table.
-func (t *Table) deadSessionsLocked() map[string]bool {
-	if t.opt.Liveness == nil {
+func deadSessions(live Liveness, sessions []Session) map[string]Session {
+	if live == nil {
 		return nil
 	}
-	var dead map[string]bool
-	for id, s := range t.sessions {
+	var dead map[string]Session
+	for _, s := range sessions {
 		// A session that registered no PID is left to its leases' TTLs. The owner walk
 		// reports unknown rather than guessing (design.md section 4.3), and an unknown
 		// owner must never be treated as a dead one.
 		if s.PID <= 0 {
 			continue
 		}
-		if t.opt.Liveness.Alive(Lease{Session: id, OwnerPID: s.PID, OwnerStarted: s.PIDStarted}) {
+		if live.Alive(Lease{Session: s.ID, OwnerPID: s.PID, OwnerStarted: s.PIDStarted}) {
 			continue
 		}
 		if dead == nil {
-			dead = map[string]bool{}
+			dead = map[string]Session{}
 		}
-		dead[id] = true
+		dead[s.ID] = s
 	}
 	return dead
 }
@@ -1402,14 +1514,6 @@ func (t *Table) leasesForLocked(session string) []*Lease {
 		if l.Session == session {
 			out = append(out, l)
 		}
-	}
-	return out
-}
-
-func (t *Table) snapshotLeasesLocked() []*Lease {
-	out := make([]*Lease, 0, len(t.byID))
-	for _, l := range t.byID {
-		out = append(out, l)
 	}
 	return out
 }
