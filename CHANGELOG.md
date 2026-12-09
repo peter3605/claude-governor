@@ -78,7 +78,7 @@ under [0.1.16](https://github.com/peter3605/claude-governor/releases/tag/v0.1.16
 - **The clean-macOS release check waits for a budget that the calibration probe cut.** If doctor
   reports the budget still climbing back right after install, the check waits out the 60 second
   idle reset and then requires a full budget. A budget that never returns still fails it.
-  ([#156](https://github.com/peter3605/claude-governor/pull/156))
+  ([#155](https://github.com/peter3605/claude-governor/pull/155))
 
 ## [0.1.16] - 2026-12-09
 
