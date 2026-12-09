@@ -93,6 +93,24 @@ const ClockClearFrac = 0.84
 // verdict, long enough that a build's bursts (which recover between them) do not cut.
 const ClockWindowTicks = 60
 
+// ClockWakeGraceTicks is how many ticks after a wake the P-cluster clock is not acted on: each
+// contributes 1.0 to the window, as an idle or unknown tick does (GOV-B85).
+//
+// A JUST-WOKEN M1 DIPS ITS CLOCK UNDER LOAD FOR UP TO A MINUTE, AND IT IS NOT A THROTTLE. Over
+// GOV-B63's week (docs/data/thermal-throttle/week-B63/summary.txt) 72 of 214 wakes had a
+// busy-slow tick in their first 120 s, and 5 had 31 or more — enough to move the 60-tick
+// median on their own, whatever the wake's reset left in the window. Two cut, on 2026-12-04 at
+// 12:27 and 13:12 EST: 3204 MHz for 3-5 s, then 828-956 MHz for about 40 s while 100% busy,
+// then 3204 again under the same load. A chip out of a five-minute sleep is cool.
+//
+// 45 is bounded on both sides by that data. From the two traces in windows.tsv, 12:27's dip
+// ends 38 s after the wake (no slow tick survives a grace of 40) and 13:12's leaves 13 of its 40
+// slow ticks after 45 s, far short of the 31 a cut needs; the longest wake count in summary.txt
+// is 41. And a throttle that is real from the wake onward still cuts by 45 + 31 = 76 s, inside
+// the 90 s every measured saturating run is held to (ClockCutFrac). 60 would miss that bound.
+// 12-02 15:49's 115 slow ticks are such a throttle, and the grace delays it, not hides it.
+const ClockWakeGraceTicks = 45
+
 // ClockBusyActive is how busy the P-cluster must be for its clock to count. An idle cluster
 // clocks itself down to 600-1400 MHz by design; below this a tick contributes 1.0, so an idle
 // machine can never read as a throttled one.
@@ -445,6 +463,9 @@ type Controller struct {
 	clockFull bool
 	clockHeld bool
 	clockMed  float64
+	// clockGrace counts down the ticks after a wake on which the clock contributes 1.0
+	// whatever it read. See ClockWakeGraceTicks.
+	clockGrace int
 }
 
 // ClockMedian is the windowed P-cluster clock fraction the most recent Step judged, for the
@@ -473,7 +494,12 @@ func (c *Controller) observeClock(r Reading) float64 {
 	if !c.clockFull {
 		c.resetClock()
 	}
-	c.clockWin[c.clockAt] = clockContribution(r)
+	if c.clockGrace > 0 {
+		c.clockGrace--
+		c.clockWin[c.clockAt] = 1.0
+	} else {
+		c.clockWin[c.clockAt] = clockContribution(r)
+	}
 	c.clockAt = (c.clockAt + 1) % ClockWindowTicks
 	w := c.clockWin
 	sort.Float64s(w[:])
@@ -756,6 +782,9 @@ func (c *Controller) Step(r Reading) int {
 		// And the clock window describes the machine before it slept. A pre-sleep cut does
 		// not survive the sleep (GOV-B48), so neither does the evidence for one.
 		c.resetClock()
+		// Resetting is not enough on its own (GOV-B85): 31 slow ticks move a 60-tick median
+		// whatever filled it before, and the clock dips for up to a minute after a wake.
+		c.clockGrace = ClockWakeGraceTicks
 	}
 	clockSlow := c.ClockSlow(c.observeClock(r))
 	if clockSlow {

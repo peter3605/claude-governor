@@ -776,6 +776,9 @@ else:                                 B = B                    # busy and coping
 # idle = no lease held, nothing waiting, and memory neither pressed nor in its hold
 # swap_in = 30 s EWMA of bytes/s swapped back in; an unreadable counter is never pressure,
 #           and the 30 ticks after a wake do not read it (§5.3a)
+# clock slow = 60-tick median of the busy P-cluster clock < 0.78 of the table top; a wake
+#           resets the window to 1.0 and its next 45 ticks contribute 1.0 whatever they read
+#           (ClockWakeGraceTicks, GOV-B85, §5.3)
 
 B_min = 1
 B_max = floor(usable_cores / 1.2)          # slots, one slot = one Medium build
@@ -1402,6 +1405,15 @@ Why these choices:
 - **Relative to the table top, which comes from the machine.** On another chip the table, and
   so the top, are that chip's own. Whether 0.78 suits a chip with a different multi-core cap is
   unmeasured; on a chip whose tables cannot be mapped the reading is unknown and the cut is off.
+- **A wake resets the window and then ignores the clock for 45 ticks (GOV-B48, GOV-B85).**
+  The window is refilled with 1.0 at a wake, so a pre-sleep cut does not survive the sleep, and
+  for the next `ClockWakeGraceTicks` = 45 ticks every tick contributes 1.0 whatever the cluster
+  read — the way memory is not read for 30 ticks after a wake (§5.3a). The reset alone was not
+  enough: a just-woken M1 dips its clock under load for up to a minute, and 31 slow ticks move
+  the median whatever filled it (the false cuts under GOV-B63 below). 45 covers the dips the
+  week recorded and still cuts a throttle that is real from the wake onward by 45 + 31 = 76 s,
+  inside the 90 s the saturating runs are held to. Each wake restarts the grace and clears any
+  hold, so DarkWakes every few minutes cannot leave the clock held.
 - **Both levels can be overridden in `config.json` (GOV-B63)**, the way the run-queue cut can,
   because 0.78 is four runs on one machine. `clock_cut_frac` and `clock_clear_frac` set the cut
   and clear levels as fractions of the table top; either may be set alone and the other keeps
@@ -1447,9 +1459,14 @@ Why these choices:
   about 40 s and returned to 3204 MHz under the same load. The wake had reset the clock window to
   1.0 (§5.2, GOV-B48), but 31 slow ticks out of 60 move a median whatever filled the window
   before. Across the week's 214 wakes, 72 had at least one busy-slow tick in their first two
-  minutes. Most had fewer than 20, and 5 reached the 31 a cut needs. The fix is a wake grace for
-  the clock, the way memory has one (§5.3a). Lowering the cut level would not fix it: these
-  readings were at 30% of the top. Filed as GOV-B85.
+  minutes. Most had fewer than 20, and 5 reached the 31 a cut needs. Lowering the cut level would
+  not fix it: these readings were at 30% of the top. **Fixed by a wake grace for the clock
+  (GOV-B85), the way memory has one (§5.3a):** for `ClockWakeGraceTicks` = 45 ticks after a wake
+  the clock contributes 1.0. In the two traces in `windows.tsv`, 12:27's dip ends 38 s after the
+  wake and 13:12's leaves 13 of its 40 slow ticks after 45 s, short of the 31 a cut needs; the
+  most any wake had in `summary.txt` is 41. `TestThePostWakeClockDipDoesNotCut` replays that
+  shape, and `TestAThrottleFromTheWakeStillCutsAfterTheGrace` holds a real throttle from the wake
+  to a cut by tick 76.
 
 **Verified on the M1 Air (GOV-B61, 2026-11-27).** This build's daemon, with this machine's
 calibrated config and `GOVERNOR_RUNQUEUE_MAX=1000` so the run-queue cut could not act and any
@@ -1493,7 +1510,9 @@ section makes no claim that memory caused it. It closes the gap between spec and
 like the run-queue cut, and the cut is named `memory` on every surface that names a cut. It
 does not climb again until swap-in has been at or under the cut for 30 consecutive ticks. An
 unreadable counter is never pressure. For the 30 ticks after a wake, memory is not read, and the
-daemon restarts the EWMA across the sleep. The branch sits after the run queue in §5.2, so a
+daemon restarts the EWMA across the sleep. The P-cluster clock has the same kind of grace, 45
+ticks (`ClockWakeGraceTicks`, §5.3), measured rather than derived: GOV-B63's week recorded the
+post-wake clock dip it covers. The branch sits after the run queue in §5.2, so a
 tick on which both would cut halves once and names the run queue.
 
 **Two candidates measured useless on this machine, and one silent defect.**

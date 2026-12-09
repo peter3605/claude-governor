@@ -204,3 +204,107 @@ func TestValidClockThresholds(t *testing.T) {
 		}
 	}
 }
+
+// postWakeDip steps c through GOV-B63's two false cuts (2026-12-04 12:27 and 13:12 EST,
+// docs/data/thermal-throttle/week-B63/windows.tsv): a wake, 4 s at the table top, 40 fully
+// busy ticks at 0.29 of it, then the top again under the same load. It returns the tick of the
+// first clock cut, 0 if none.
+func postWakeDip(c *Controller) int {
+	w := clockQuiet(true, 1, 1.0)
+	w.Woke = true
+	c.Step(w)
+	tick, cutAt := 1, 0
+	step := func(n int, frac float64) {
+		for i := 0; i < n; i++ {
+			tick++
+			c.Step(clockQuiet(true, 1, frac))
+			if c.Moved() == MovedClock && cutAt == 0 {
+				cutAt = tick
+			}
+		}
+	}
+	step(4, 1.0)
+	step(40, 0.29)
+	step(120, 1.0)
+	return cutAt
+}
+
+// The clock dip that follows a wake is not a throttle, and does not cut (GOV-B85).
+func TestThePostWakeClockDipDoesNotCut(t *testing.T) {
+	c := &Controller{Max: 3}
+	if cut := postWakeDip(c); cut != 0 {
+		t.Fatalf("the post-wake dip cut by clock on tick %d; the wake grace should have covered it", cut)
+	}
+	if c.Budget() != 3 || c.Cut() != "" {
+		t.Errorf("budget %d cut %q after the dip, want the ceiling and no cut", c.Budget(), c.Cut())
+	}
+}
+
+// Without the grace that same shape cuts, which is what made 12:27 and 13:12 false cuts: the
+// wake's reset of the window alone is not enough.
+func TestThePostWakeDipCutsWithoutTheGrace(t *testing.T) {
+	c := &Controller{Max: 3}
+	c.Step(clockQuiet(true, 1, 1.0)) // a fresh window is all 1.0, as the wake's reset leaves it
+	cutAt := 0
+	for i := 1; i <= 4+40 && cutAt == 0; i++ {
+		frac := 0.29
+		if i <= 4 {
+			frac = 1.0
+		}
+		c.Step(clockQuiet(true, 1, frac))
+		if c.Moved() == MovedClock {
+			cutAt = i
+		}
+	}
+	if cutAt == 0 {
+		t.Fatal("40 busy ticks at 0.29 did not cut even ungraced; the grace test proves nothing")
+	}
+}
+
+// A throttle that is real from the wake onward outlasts the grace and still cuts, within the
+// grace plus the ticks a fresh window needs (GOV-B85).
+func TestAThrottleFromTheWakeStillCutsAfterTheGrace(t *testing.T) {
+	c := &Controller{Max: 3}
+	w := clockQuiet(true, 1, 0.29)
+	w.Woke = true
+	c.Step(w)
+	cutAt := 0
+	for i := 2; i <= 200 && cutAt == 0; i++ {
+		c.Step(clockQuiet(true, 1, 0.29))
+		if c.Moved() == MovedClock {
+			cutAt = i
+		}
+	}
+	if cutAt == 0 || cutAt > ClockWakeGraceTicks+31 {
+		t.Fatalf("a throttle from the wake cut on tick %d, want by %d", cutAt, ClockWakeGraceTicks+31)
+	}
+	if cutAt <= ClockWakeGraceTicks {
+		t.Errorf("cut on tick %d, inside the %d-tick grace", cutAt, ClockWakeGraceTicks)
+	}
+}
+
+// A DarkWake runs the daemon for seconds and sleeps again; a new wake restarts the grace and
+// clears any hold, so the grace never leaves clockHeld stuck either way.
+func TestRepeatedDarkWakesLeaveNoClockHold(t *testing.T) {
+	c := &Controller{Max: 3}
+	for i := 0; i < 40; i++ {
+		c.Step(clockQuiet(true, 1, 0.29))
+	}
+	if !c.clockHeld {
+		t.Fatal("setup: a sustained throttle did not hold the clock")
+	}
+	for n := 0; n < 20; n++ {
+		w := clockQuiet(true, 1, 0.29)
+		w.Woke = true
+		c.Step(w)
+		if c.clockHeld {
+			t.Fatalf("DarkWake %d: the clock is still held across a wake", n)
+		}
+		for i := 0; i < 5; i++ {
+			c.Step(clockQuiet(true, 1, 0.29))
+		}
+	}
+	if c.clockHeld || c.Budget() != 3 {
+		t.Errorf("after DarkWakes: held %v budget %d, want no hold at the ceiling", c.clockHeld, c.Budget())
+	}
+}
