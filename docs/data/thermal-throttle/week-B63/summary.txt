@@ -1,0 +1,22 @@
+WEEK 2026-11-29 13:06:00 -0500 EST .. 2026-12-06 13:06:00 -0500 EST: 485446 samples (80.3% of 604800 s), first 2026-11-29 13:06:00 last 2026-12-06 12:54:28
+missing p_mhz: 11 samples (0.002%), longest run 11 ending 2026-11-29 13:06:10
+busy (p_active>=0.95) samples: 291458 (60.04%)
+gaps >30s: 214
+  11-29 samples 38546 missing p_mhz 11
+  11-30 samples 86397 missing p_mhz 0
+  12-01 samples 77021 missing p_mhz 0
+  12-02 samples 42279 missing p_mhz 0
+  12-03 samples 80900 missing p_mhz 0
+  12-04 samples 46107 missing p_mhz 0
+  12-05 samples 71963 missing p_mhz 0
+  12-06 samples 42233 missing p_mhz 0
+WAKES (trace gaps >30s): 214; with any busy-slow tick in first 120 s: 72
+  12-01 21:20:02 slow=22 first@4s min=1185
+  12-01 23:58:21 slow=35 first@33s min=960
+  12-02 15:49:27 slow=115 first@0s min=1384
+  12-04 11:57:14 slow=22 first@5s min=916
+  12-04 12:27:01 slow=33 first@4s min=828
+  12-04 12:51:56 slow=41 first@4s min=846
+  12-04 13:11:57 slow=40 first@3s min=956
+  12-04 22:20:48 slow=21 first@6s min=925
+  slow-tick count histogram: map[1-9:42 10-19:22 20-30:3 >=31:5]
