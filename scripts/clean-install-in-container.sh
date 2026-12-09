@@ -127,6 +127,35 @@ esac
 # same hole GOV-30 closed.
 # tracelog (GOV-B26) is ok on any machine whose log a bounded binary wrote, which a fresh
 # install's always is; its warn means a pre-bound log, and a container has none.
+#
+# budget is ok, but it may first have to come back (GOV-B84). When install's calibrate runs
+# the b_max probe, the load it makes can cut the budget, and doctor seconds later reports
+# "N of a possible M slots and nothing cutting it": the budget is climbing back and returns to
+# the ceiling after budget.IdleTicksBeforeReset idle samples (60 s). v0.1.16's clean-macos
+# (run 48236265057) failed on exactly this, with no change to budget, signals or calibrate
+# since 0.1.15, whose run skipped the probe. That warn is NOT accepted: doctor keeps it a warn
+# because a budget stranded below its ceiling would show up as this line. So the script waits
+# out the idle reset and then requires ok. A budget that never comes back still fails, and
+# any other budget line fails at once.
+budget_climbing='^warn +budget +[0-9]+ of a possible [0-9]+ slots and nothing cutting it'
+if grep -Eq "$budget_climbing" /tmp/doctor.out; then
+	note "budget is climbing back after the calibration probe; waiting out the 60 s idle reset"
+	waited=0
+	while [ "$waited" -lt 90 ]; do
+		sleep 5
+		waited=$((waited + 5))
+		set +e
+		"$gov" doctor > /tmp/doctor.out 2>&1
+		doctor_rc=$?
+		set -e
+		grep -Eq "^ok +budget( |$)" /tmp/doctor.out && break
+	done
+	cat /tmp/doctor.out
+	case "$doctor_rc" in
+	0 | 3) ;;
+	*) fail "doctor exited $doctor_rc on the re-run after the idle reset. See the output above." ;;
+	esac
+fi
 for check in daemon socket hooks matcher protocol binary config budget leases tracelog strays; do
 	grep -Eq "^ok +${check}( |$)" /tmp/doctor.out \
 		|| fail "doctor did not report 'ok $check' on a fresh install."
