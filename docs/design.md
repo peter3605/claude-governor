@@ -1412,8 +1412,44 @@ Why these choices:
   never crashes. `calibrate` does not write these keys and carries them through unchanged.
   The override takes effect within a second of the file changing, like a calibration, and the
   `cause=clock` log line prints the cut level actually in force (`cut=0.78` by default).
-- **A week of real use on this Air (GOV-B63).** Counted from 0.1.10's `daemon.log` and trace,
-  2026-11-29 13:06 to 2026-12-06 13:06 EST: _pending — the week ends 2026-12-06._
+- **A week of real use on this Air (GOV-B63).** Counted from `daemon.log` and the 1 Hz trace,
+  2026-11-29 13:06 to 2026-12-06 13:06 EST, under 0.1.10 and then 0.1.13, which carries GOV-B61
+  unchanged. Files: `docs/data/thermal-throttle/week-B63/`.
+
+  | | |
+  |---|---|
+  | Trace | 485,446 samples, 80.3% of the week. The other 33.2 h is sleep: the daemon logged 32.6 h "away" over 211 wakes |
+  | `p_mhz` missing | 11 samples, the first 11 s of the week, while the sampler started. No other gap |
+  | P-cluster ≥95% busy | 60% of traced seconds |
+  | `cause=clock` cut lines | **77, in 43 episodes**: 34 are `4->2` then `2->1` a tick later, and 9 are a single `3->1`. In the same week `cause=run-queue` cut 261 times |
+  | Real sustained throttles | **41 episodes, 73 lines.** At every one, the cluster was 100% busy at the median, with 42–60 busy ticks in the 60 s window. The busy clock's median was 2376–2535 MHz (middle 2495). It stayed under the clear level for 36 s to over an hour after the cut (middle 225 s). `thermalState` was `fair` in 8 episodes and `nominal` in the rest |
+  | False cuts | **2 episodes, 4 lines**: 2026-12-04 12:27:37 and 13:12:45 EST, each 36–48 s after a wake |
+
+  **The real cuts land on this Air's steady state under ordinary work.** In 36 of the 41 episodes
+  the busy clock's 60 s median was 2470–2535 MHz, around the cut level itself (2500). The other
+  five were at 2376–2454. The cluster
+  rests between the 2388 and 2592 MHz DVFS states for minutes at a time. That is 83% of the 2988
+  all-core cap, so it is a real throttle by the definition GOV-B61 used, not a reading error. Over
+  this week it cut about six times a day. The work at the time was ordinary sessions: 19–67
+  Claude processes, 0.1–2 cores of Claude CPU, and machine CPU 0.43–0.86. In 7 episodes no
+  governed lease was held at all. Run B, the build fan-out 0.78 was tuned not to cut, dipped in
+  bursts and recovered. A week of mixed sessions holds the cluster busy long enough to settle there
+  instead. This does not make 0.78 wrong by its own definition: every one of these cuts was below
+  0.78 with the cluster busy. It does mean the default fires on routine sustained load on a
+  fanless M1. A user who would rather it fire only on a deep throttle can set
+  `clock_cut_frac: 0.75` (2403 MHz) in `config.json`. Replayed on the trace, that would have
+  kept one of the 41 episodes (2026-12-04 23:07, 2376 MHz), plus the two false cuts below. The default is unchanged. Changing it is a decision about what the cut is
+  for, not a correction.
+
+  **The two false cuts are a post-wake transient, not a threshold problem.** In both, the clock
+  read the table top for 3–5 s after the wake. Then, still 100% busy, it fell to 828–956 MHz,
+  far below any thermal response a cool chip just out of sleep could produce. It stayed there for
+  about 40 s and returned to 3204 MHz under the same load. The wake had reset the clock window to
+  1.0 (§5.2, GOV-B48), but 31 slow ticks out of 60 move a median whatever filled the window
+  before. Across the week's 214 wakes, 72 had at least one busy-slow tick in their first two
+  minutes. Most had fewer than 20, and 5 reached the 31 a cut needs. The fix is a wake grace for
+  the clock, the way memory has one (§5.3a). Lowering the cut level would not fix it: these
+  readings were at 30% of the top. Filed as GOV-B85.
 
 **Verified on the M1 Air (GOV-B61, 2026-11-27).** This build's daemon, with this machine's
 calibrated config and `GOVERNOR_RUNQUEUE_MAX=1000` so the run-queue cut could not act and any

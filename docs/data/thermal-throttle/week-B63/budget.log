@@ -1,0 +1,796 @@
+2026-11-29T13:09:29-05:00 budget cut 4->2 cause=run-queue rq=6.99 cut=4.62 ceiling=4
+2026-11-29T13:09:30-05:00 budget cut 2->1 cause=run-queue rq=6.99 cut=4.62 ceiling=4
+2026-11-29T13:13:08-05:00 budget restore 1->4 cause=idle rq=1.81 climb=4.12 ceiling=4
+2026-11-29T13:44:45-05:00 governor daemon: machine was away 3m14s; frozen run queue 0.27, correcting until it decays
+2026-11-29T15:58:45-05:00 budget cut 4->2 cause=run-queue rq=6.85 cut=4.62 ceiling=4
+2026-11-29T15:58:46-05:00 budget cut 2->1 cause=run-queue rq=6.85 cut=4.62 ceiling=4
+2026-11-29T16:52:12-05:00 budget climb 1->2 cause=climb rq=0.78 climb=4.12 ceiling=4
+2026-11-29T16:52:13-05:00 budget climb 2->3 cause=climb rq=0.78 climb=4.12 ceiling=4
+2026-11-29T16:54:19-05:00 budget cut 3->1 cause=clock p_frac=0.780 cut=0.78 ceiling=4
+2026-11-29T17:01:31-05:00 budget restore 1->4 cause=idle rq=0.32 climb=4.12 ceiling=4
+2026-11-29T17:43:54-05:00 budget cut 4->2 cause=run-queue rq=5.36 cut=4.62 ceiling=4
+2026-11-29T17:43:55-05:00 budget cut 2->1 cause=run-queue rq=5.36 cut=4.62 ceiling=4
+2026-11-29T17:47:28-05:00 budget restore 1->4 cause=idle rq=2.12 climb=4.12 ceiling=4
+2026-11-29T22:46:15-05:00 budget cut 4->2 cause=run-queue rq=6.77 cut=4.84 ceiling=4
+2026-11-29T22:46:16-05:00 budget cut 2->1 cause=run-queue rq=6.77 cut=4.84 ceiling=4
+2026-11-29T23:20:33-05:00 budget restore 1->4 cause=idle rq=1.06 climb=4.34 ceiling=4
+2026-11-29T23:27:36-05:00 budget cut 4->2 cause=run-queue rq=5.17 cut=4.84 ceiling=4
+2026-11-29T23:27:36-05:00 budget cut 2->1 cause=run-queue rq=5.17 cut=4.84 ceiling=4
+2026-11-30T00:01:11-05:00 budget restore 1->4 cause=idle rq=0.44 climb=4.34 ceiling=4
+2026-11-30T01:54:09-05:00 budget cut 4->2 cause=clock p_frac=0.774 cut=0.78 ceiling=4
+2026-11-30T01:54:10-05:00 budget cut 2->1 cause=clock p_frac=0.766 cut=0.78 ceiling=4
+2026-11-30T09:02:48-05:00 budget restore 1->4 cause=idle rq=0.30 climb=4.34 ceiling=4
+2026-11-30T23:22:21-05:00 budget cut 4->2 cause=clock p_frac=0.779 cut=0.78 ceiling=4
+2026-11-30T23:22:22-05:00 budget cut 2->1 cause=clock p_frac=0.777 cut=0.78 ceiling=4
+2026-11-30T23:27:32-05:00 budget restore 1->4 cause=idle rq=0.59 climb=4.29 ceiling=4
+2026-11-30T23:28:21-05:00 budget cut 4->2 cause=clock p_frac=0.775 cut=0.78 ceiling=4
+2026-11-30T23:28:22-05:00 budget cut 2->1 cause=clock p_frac=0.768 cut=0.78 ceiling=4
+2026-11-30T23:30:51-05:00 budget restore 1->4 cause=idle rq=0.66 climb=4.29 ceiling=4
+2026-11-30T23:49:38-05:00 budget cut 4->2 cause=clock p_frac=0.774 cut=0.78 ceiling=4
+2026-11-30T23:49:39-05:00 budget cut 2->1 cause=clock p_frac=0.769 cut=0.78 ceiling=4
+2026-12-01T00:12:50-05:00 budget climb 1->2 cause=climb rq=0.69 climb=4.29 ceiling=4
+2026-12-01T00:12:51-05:00 budget climb 2->3 cause=climb rq=0.69 climb=4.29 ceiling=4
+2026-12-01T00:37:23-05:00 budget cut 3->1 cause=clock p_frac=0.778 cut=0.78 ceiling=4
+2026-12-01T00:44:58-05:00 budget climb 1->2 cause=climb rq=0.45 climb=4.29 ceiling=4
+2026-12-01T00:44:59-05:00 budget climb 2->3 cause=climb rq=0.42 climb=4.29 ceiling=4
+2026-12-01T01:15:56-05:00 budget restore 3->4 cause=idle rq=0.58 climb=4.29 ceiling=4
+2026-12-01T19:54:27-05:00 budget cut 4->2 cause=clock p_frac=0.778 cut=0.78 ceiling=4
+2026-12-01T19:54:28-05:00 budget cut 2->1 cause=clock p_frac=0.778 cut=0.78 ceiling=4
+2026-12-01T20:13:34-05:00 budget climb 1->2 cause=climb rq=0.90 climb=4.29 ceiling=4
+2026-12-01T20:13:35-05:00 budget climb 2->3 cause=climb rq=0.90 climb=4.29 ceiling=4
+2026-12-01T20:14:46-05:00 budget cut 3->1 cause=clock p_frac=0.779 cut=0.78 ceiling=4
+2026-12-01T21:20:01-05:00 governor daemon: machine was away 2m51s; frozen run queue 0.63, correcting until it decays
+2026-12-01T21:20:01-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-01T21:20:03-05:00 budget cut 4->2 cause=run-queue rq=33.80 cut=4.79 ceiling=4
+2026-12-01T21:20:04-05:00 budget cut 2->1 cause=run-queue rq=33.80 cut=4.79 ceiling=4
+2026-12-01T21:38:57-05:00 governor daemon: machine was away 17m7s; frozen run queue 1.42, correcting until it decays
+2026-12-01T21:38:57-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-01T21:54:36-05:00 governor daemon: machine was away 15m33s; frozen run queue 1.29, correcting until it decays
+2026-12-01T22:10:31-05:00 governor daemon: machine was away 15m49s; frozen run queue 1.21, correcting until it decays
+2026-12-01T22:10:34-05:00 budget cut 4->2 cause=run-queue rq=6.51 cut=4.79 ceiling=4
+2026-12-01T22:10:35-05:00 budget cut 2->1 cause=run-queue rq=6.51 cut=4.79 ceiling=4
+2026-12-01T22:26:20-05:00 governor daemon: machine was away 15m44s; frozen run queue 1.63, correcting until it decays
+2026-12-01T22:26:20-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-01T22:42:08-05:00 governor daemon: machine was away 15m44s; frozen run queue 1.86, correcting until it decays
+2026-12-01T22:42:16-05:00 budget cut 4->2 cause=run-queue rq=19.52 cut=4.79 ceiling=4
+2026-12-01T22:42:17-05:00 budget cut 2->1 cause=run-queue rq=19.52 cut=4.79 ceiling=4
+2026-12-01T22:59:30-05:00 governor daemon: machine was away 17m4s; frozen run queue 5.69, correcting until it decays
+2026-12-01T22:59:30-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-01T22:59:30-05:00 budget cut 4->2 cause=run-queue rq=60.71 cut=4.79 ceiling=4
+2026-12-01T22:59:30-05:00 budget cut 2->1 cause=run-queue rq=60.71 cut=4.79 ceiling=4
+2026-12-01T23:16:19-05:00 governor daemon: machine was away 16m45s; frozen run queue 10.09, correcting until it decays
+2026-12-01T23:16:19-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-01T23:16:19-05:00 budget cut 4->2 cause=run-queue rq=46.68 cut=4.79 ceiling=4
+2026-12-01T23:16:20-05:00 budget cut 2->1 cause=run-queue rq=46.68 cut=4.79 ceiling=4
+2026-12-01T23:18:03-05:00 governor daemon: machine was away 1m38s; frozen run queue 13.01, correcting until it decays
+2026-12-01T23:18:03-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-01T23:18:07-05:00 budget cut 4->2 cause=run-queue rq=14.32 cut=4.79 ceiling=4
+2026-12-01T23:18:08-05:00 budget cut 2->1 cause=run-queue rq=14.32 cut=4.79 ceiling=4
+2026-12-01T23:20:42-05:00 governor daemon: machine was away 2m7s; frozen run queue 9.79, correcting until it decays
+2026-12-01T23:20:42-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-01T23:20:43-05:00 budget cut 4->2 cause=run-queue rq=30.28 cut=4.79 ceiling=4
+2026-12-01T23:20:44-05:00 budget cut 2->1 cause=run-queue rq=30.28 cut=4.79 ceiling=4
+2026-12-01T23:24:54-05:00 governor daemon: machine was away 4m1s; frozen run queue 10.55, correcting until it decays
+2026-12-01T23:24:54-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-01T23:24:55-05:00 budget cut 4->2 cause=run-queue rq=28.78 cut=4.79 ceiling=4
+2026-12-01T23:24:56-05:00 budget cut 2->1 cause=run-queue rq=28.78 cut=4.79 ceiling=4
+2026-12-01T23:30:56-05:00 governor daemon: machine was away 5m50s; frozen run queue 10.22, correcting until it decays
+2026-12-01T23:30:56-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-01T23:39:38-05:00 governor daemon: machine was away 8m32s; frozen run queue 8.72, correcting until it decays
+2026-12-01T23:41:58-05:00 governor daemon: machine was away 58s; frozen run queue 4.99, correcting until it decays
+2026-12-01T23:41:58-05:00 budget cut 4->2 cause=run-queue rq=29.41 cut=4.79 ceiling=4
+2026-12-01T23:41:59-05:00 budget cut 2->1 cause=run-queue rq=29.41 cut=4.79 ceiling=4
+2026-12-01T23:42:59-05:00 governor daemon: machine was away 49s; frozen run queue 5.92, correcting until it decays
+2026-12-01T23:42:59-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-01T23:44:00-05:00 governor daemon: machine was away 53s; frozen run queue 5.50, correcting until it decays
+2026-12-01T23:49:02-05:00 governor daemon: machine was away 4m52s; frozen run queue 4.69, correcting until it decays
+2026-12-01T23:49:02-05:00 budget cut 4->2 cause=run-queue rq=29.91 cut=4.79 ceiling=4
+2026-12-01T23:49:03-05:00 budget cut 2->1 cause=run-queue rq=29.91 cut=4.79 ceiling=4
+2026-12-01T23:51:45-05:00 governor daemon: machine was away 2m5s; frozen run queue 4.84, correcting until it decays
+2026-12-01T23:51:45-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-01T23:51:45-05:00 budget cut 4->2 cause=run-queue rq=6.50 cut=4.79 ceiling=4
+2026-12-01T23:51:46-05:00 budget cut 2->1 cause=run-queue rq=6.50 cut=4.79 ceiling=4
+2026-12-01T23:54:18-05:00 governor daemon: machine was away 2m15s; frozen run queue 4.00, correcting until it decays
+2026-12-01T23:54:18-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-01T23:54:20-05:00 budget cut 4->2 cause=run-queue rq=8.76 cut=4.79 ceiling=4
+2026-12-01T23:54:21-05:00 budget cut 2->1 cause=run-queue rq=8.76 cut=4.79 ceiling=4
+2026-12-01T23:55:23-05:00 governor daemon: machine was away 54s; frozen run queue 4.04, correcting until it decays
+2026-12-01T23:55:23-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-01T23:55:24-05:00 budget cut 4->2 cause=run-queue rq=22.03 cut=4.79 ceiling=4
+2026-12-01T23:55:25-05:00 budget cut 2->1 cause=run-queue rq=22.03 cut=4.79 ceiling=4
+2026-12-01T23:57:23-05:00 governor daemon: machine was away 1m39s; frozen run queue 4.57, correcting until it decays
+2026-12-01T23:57:23-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-01T23:58:21-05:00 governor daemon: machine was away 41s; frozen run queue 3.77, correcting until it decays
+2026-12-01T23:58:23-05:00 budget cut 4->2 cause=run-queue rq=6.63 cut=4.79 ceiling=4
+2026-12-01T23:58:24-05:00 budget cut 2->1 cause=run-queue rq=6.63 cut=4.79 ceiling=4
+2026-12-02T00:05:10-05:00 governor daemon: machine was away 4m22s; frozen run queue 3.00, correcting until it decays
+2026-12-02T00:05:10-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T00:07:46-05:00 governor daemon: machine was away 2m6s; frozen run queue 2.59, correcting until it decays
+2026-12-02T00:15:03-05:00 governor daemon: machine was away 6m46s; frozen run queue 2.26, correcting until it decays
+2026-12-02T00:16:57-05:00 governor daemon: machine was away 1m47s; frozen run queue 2.19, correcting until it decays
+2026-12-02T00:19:04-05:00 governor daemon: machine was away 1m32s; frozen run queue 1.56, correcting until it decays
+2026-12-02T00:35:09-05:00 governor daemon: machine was away 15m57s; frozen run queue 1.68, correcting until it decays
+2026-12-02T00:50:20-05:00 governor daemon: machine was away 15m7s; frozen run queue 1.58, correcting until it decays
+2026-12-02T00:50:24-05:00 budget cut 4->2 cause=run-queue rq=10.39 cut=4.79 ceiling=4
+2026-12-02T00:50:25-05:00 budget cut 2->1 cause=run-queue rq=10.39 cut=4.79 ceiling=4
+2026-12-02T01:05:51-05:00 governor daemon: machine was away 15m25s; frozen run queue 2.28, correcting until it decays
+2026-12-02T01:05:51-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T01:05:54-05:00 budget cut 4->2 cause=run-queue rq=51.32 cut=4.79 ceiling=4
+2026-12-02T01:05:55-05:00 budget cut 2->1 cause=run-queue rq=51.32 cut=4.79 ceiling=4
+2026-12-02T01:16:03-05:00 governor daemon: machine was away 9m2s; frozen run queue 5.00, correcting until it decays
+2026-12-02T01:16:03-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T01:16:08-05:00 budget cut 4->2 cause=run-queue rq=7.30 cut=4.79 ceiling=4
+2026-12-02T01:16:09-05:00 budget cut 2->1 cause=run-queue rq=7.30 cut=4.79 ceiling=4
+2026-12-02T01:20:04-05:00 governor daemon: machine was away 3m39s; frozen run queue 5.27, correcting until it decays
+2026-12-02T01:20:04-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T01:20:05-05:00 budget cut 4->2 cause=run-queue rq=29.41 cut=4.79 ceiling=4
+2026-12-02T01:20:06-05:00 budget cut 2->1 cause=run-queue rq=29.41 cut=4.79 ceiling=4
+2026-12-02T01:32:22-05:00 governor daemon: machine was away 12m9s; frozen run queue 6.74, correcting until it decays
+2026-12-02T01:32:22-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T01:32:24-05:00 budget cut 4->2 cause=run-queue rq=51.69 cut=4.79 ceiling=4
+2026-12-02T01:32:25-05:00 budget cut 2->1 cause=run-queue rq=51.69 cut=4.79 ceiling=4
+2026-12-02T01:34:11-05:00 governor daemon: machine was away 55s; frozen run queue 8.28, correcting until it decays
+2026-12-02T01:34:11-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T01:34:13-05:00 budget cut 4->2 cause=run-queue rq=31.16 cut=4.79 ceiling=4
+2026-12-02T01:34:14-05:00 budget cut 2->1 cause=run-queue rq=31.16 cut=4.79 ceiling=4
+2026-12-02T01:52:30-05:00 governor daemon: machine was away 17m56s; frozen run queue 7.38, correcting until it decays
+2026-12-02T01:52:30-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T01:52:33-05:00 budget cut 4->2 cause=run-queue rq=39.30 cut=4.79 ceiling=4
+2026-12-02T01:52:34-05:00 budget cut 2->1 cause=run-queue rq=39.30 cut=4.79 ceiling=4
+2026-12-02T02:09:27-05:00 governor daemon: machine was away 16m51s; frozen run queue 9.93, correcting until it decays
+2026-12-02T02:09:27-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T02:09:29-05:00 budget cut 4->2 cause=run-queue rq=31.66 cut=4.79 ceiling=4
+2026-12-02T02:09:30-05:00 budget cut 2->1 cause=run-queue rq=31.66 cut=4.79 ceiling=4
+2026-12-02T02:21:06-05:00 governor daemon: machine was away 11m33s; frozen run queue 11.67, correcting until it decays
+2026-12-02T02:21:06-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T02:21:07-05:00 budget cut 4->2 cause=run-queue rq=41.17 cut=4.79 ceiling=4
+2026-12-02T02:21:08-05:00 budget cut 2->1 cause=run-queue rq=41.17 cut=4.79 ceiling=4
+2026-12-02T02:37:29-05:00 governor daemon: machine was away 16m3s; frozen run queue 11.89, correcting until it decays
+2026-12-02T02:37:29-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T02:54:55-05:00 governor daemon: machine was away 17m20s; frozen run queue 10.13, correcting until it decays
+2026-12-02T03:10:31-05:00 governor daemon: machine was away 15m32s; frozen run queue 9.35, correcting until it decays
+2026-12-02T03:25:43-05:00 governor daemon: machine was away 15m5s; frozen run queue 8.73, correcting until it decays
+2026-12-02T03:41:19-05:00 governor daemon: machine was away 15m23s; frozen run queue 7.56, correcting until it decays
+2026-12-02T03:59:14-05:00 governor daemon: machine was away 17m49s; frozen run queue 6.45, correcting until it decays
+2026-12-02T04:10:24-05:00 governor daemon: machine was away 10m54s; frozen run queue 5.60, correcting until it decays
+2026-12-02T04:10:25-05:00 budget cut 4->2 cause=run-queue rq=16.27 cut=4.79 ceiling=4
+2026-12-02T04:10:26-05:00 budget cut 2->1 cause=run-queue rq=16.27 cut=4.79 ceiling=4
+2026-12-02T04:11:43-05:00 governor daemon: machine was away 1m2s; frozen run queue 5.48, correcting until it decays
+2026-12-02T04:11:43-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T04:12:46-05:00 governor daemon: machine was away 40s; frozen run queue 4.09, correcting until it decays
+2026-12-02T04:30:41-05:00 governor daemon: machine was away 17m46s; frozen run queue 3.77, correcting until it decays
+2026-12-02T04:30:42-05:00 budget cut 4->2 cause=run-queue rq=18.40 cut=4.79 ceiling=4
+2026-12-02T04:30:43-05:00 budget cut 2->1 cause=run-queue rq=18.40 cut=4.79 ceiling=4
+2026-12-02T04:35:48-05:00 governor daemon: machine was away 4m45s; frozen run queue 5.33, correcting until it decays
+2026-12-02T04:35:48-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T04:39:35-05:00 governor daemon: machine was away 3m19s; frozen run queue 4.18, correcting until it decays
+2026-12-02T04:39:36-05:00 budget cut 4->2 cause=run-queue rq=19.65 cut=4.79 ceiling=4
+2026-12-02T04:39:37-05:00 budget cut 2->1 cause=run-queue rq=19.65 cut=4.79 ceiling=4
+2026-12-02T04:56:35-05:00 governor daemon: machine was away 16m52s; frozen run queue 4.99, correcting until it decays
+2026-12-02T04:56:35-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T05:13:49-05:00 governor daemon: machine was away 16m32s; frozen run queue 3.51, correcting until it decays
+2026-12-02T05:30:09-05:00 governor daemon: machine was away 16m15s; frozen run queue 3.28, correcting until it decays
+2026-12-02T05:30:11-05:00 budget cut 4->2 cause=run-queue rq=30.29 cut=4.79 ceiling=4
+2026-12-02T05:30:12-05:00 budget cut 2->1 cause=run-queue rq=30.29 cut=4.79 ceiling=4
+2026-12-02T05:33:13-05:00 governor daemon: machine was away 2m47s; frozen run queue 5.96, correcting until it decays
+2026-12-02T05:33:13-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T05:51:33-05:00 governor daemon: machine was away 17m54s; frozen run queue 4.97, correcting until it decays
+2026-12-02T05:55:51-05:00 governor daemon: machine was away 4m13s; frozen run queue 4.76, correcting until it decays
+2026-12-02T05:58:12-05:00 governor daemon: machine was away 2m13s; frozen run queue 4.51, correcting until it decays
+2026-12-02T06:12:22-05:00 governor daemon: machine was away 14m1s; frozen run queue 3.91, correcting until it decays
+2026-12-02T06:12:23-05:00 budget cut 4->2 cause=run-queue rq=31.67 cut=4.79 ceiling=4
+2026-12-02T06:12:24-05:00 budget cut 2->1 cause=run-queue rq=31.67 cut=4.79 ceiling=4
+2026-12-02T06:29:20-05:00 governor daemon: machine was away 16m45s; frozen run queue 5.32, correcting until it decays
+2026-12-02T06:29:20-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T06:29:22-05:00 budget cut 4->2 cause=run-queue rq=26.66 cut=4.79 ceiling=4
+2026-12-02T06:29:23-05:00 budget cut 2->1 cause=run-queue rq=26.66 cut=4.79 ceiling=4
+2026-12-02T06:39:04-05:00 governor daemon: machine was away 9m38s; frozen run queue 7.03, correcting until it decays
+2026-12-02T06:39:04-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T06:39:06-05:00 budget cut 4->2 cause=run-queue rq=32.16 cut=4.79 ceiling=4
+2026-12-02T06:39:07-05:00 budget cut 2->1 cause=run-queue rq=32.16 cut=4.79 ceiling=4
+2026-12-02T06:39:56-05:00 governor daemon: machine was away 43s; frozen run queue 8.40, correcting until it decays
+2026-12-02T06:39:56-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T06:41:55-05:00 governor daemon: machine was away 1m52s; frozen run queue 7.86, correcting until it decays
+2026-12-02T06:59:53-05:00 governor daemon: machine was away 17m49s; frozen run queue 6.70, correcting until it decays
+2026-12-02T06:59:55-05:00 budget cut 4->2 cause=run-queue rq=56.08 cut=4.79 ceiling=4
+2026-12-02T06:59:56-05:00 budget cut 2->1 cause=run-queue rq=56.08 cut=4.79 ceiling=4
+2026-12-02T07:07:38-05:00 governor daemon: machine was away 7m40s; frozen run queue 10.65, correcting until it decays
+2026-12-02T07:07:38-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T07:07:39-05:00 budget cut 4->2 cause=run-queue rq=45.05 cut=4.79 ceiling=4
+2026-12-02T07:07:40-05:00 budget cut 2->1 cause=run-queue rq=45.05 cut=4.79 ceiling=4
+2026-12-02T07:25:03-05:00 governor daemon: machine was away 17m11s; frozen run queue 11.41, correcting until it decays
+2026-12-02T07:25:03-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T07:25:05-05:00 budget cut 4->2 cause=run-queue rq=20.51 cut=4.79 ceiling=4
+2026-12-02T07:25:06-05:00 budget cut 2->1 cause=run-queue rq=20.51 cut=4.79 ceiling=4
+2026-12-02T07:27:06-05:00 governor daemon: machine was away 1m57s; frozen run queue 12.13, correcting until it decays
+2026-12-02T07:27:06-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T07:43:33-05:00 governor daemon: machine was away 16m16s; frozen run queue 10.32, correcting until it decays
+2026-12-02T07:43:34-05:00 budget cut 4->2 cause=run-queue rq=24.15 cut=4.79 ceiling=4
+2026-12-02T07:43:35-05:00 budget cut 2->1 cause=run-queue rq=24.15 cut=4.79 ceiling=4
+2026-12-02T07:59:12-05:00 governor daemon: machine was away 15m33s; frozen run queue 11.43, correcting until it decays
+2026-12-02T07:59:12-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T07:59:12-05:00 budget cut 4->2 cause=run-queue rq=32.78 cut=4.79 ceiling=4
+2026-12-02T07:59:13-05:00 budget cut 2->1 cause=run-queue rq=32.78 cut=4.79 ceiling=4
+2026-12-02T08:08:37-05:00 governor daemon: machine was away 9m4s; frozen run queue 11.29, correcting until it decays
+2026-12-02T08:08:37-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T08:08:39-05:00 budget cut 4->2 cause=run-queue rq=57.70 cut=4.79 ceiling=4
+2026-12-02T08:08:40-05:00 budget cut 2->1 cause=run-queue rq=57.70 cut=4.79 ceiling=4
+2026-12-02T08:10:52-05:00 budget climb 1->2 cause=climb rq=3.23 climb=4.29 ceiling=4
+2026-12-02T08:10:53-05:00 budget climb 2->3 cause=climb rq=3.23 climb=4.29 ceiling=4
+2026-12-02T08:10:54-05:00 budget climb 3->4 cause=climb rq=2.98 climb=4.29 ceiling=4
+2026-12-02T08:16:10-05:00 budget cut 4->2 cause=clock p_frac=0.777 cut=0.78 ceiling=4
+2026-12-02T08:16:11-05:00 budget cut 2->1 cause=clock p_frac=0.777 cut=0.78 ceiling=4
+2026-12-02T08:24:15-05:00 governor daemon: machine was away 3m50s; frozen run queue 3.32, correcting until it decays
+2026-12-02T08:24:15-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T08:24:15-05:00 budget cut 4->2 cause=run-queue rq=58.08 cut=4.79 ceiling=4
+2026-12-02T08:24:17-05:00 budget cut 2->1 cause=run-queue rq=58.08 cut=4.79 ceiling=4
+2026-12-02T08:41:12-05:00 governor daemon: machine was away 16m44s; frozen run queue 6.72, correcting until it decays
+2026-12-02T08:41:12-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T08:41:14-05:00 budget cut 4->2 cause=run-queue rq=8.63 cut=4.79 ceiling=4
+2026-12-02T08:41:15-05:00 budget cut 2->1 cause=run-queue rq=8.63 cut=4.79 ceiling=4
+2026-12-02T08:56:42-05:00 governor daemon: machine was away 15m25s; frozen run queue 6.88, correcting until it decays
+2026-12-02T08:56:42-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T08:56:44-05:00 budget cut 4->2 cause=run-queue rq=7.63 cut=4.79 ceiling=4
+2026-12-02T08:56:45-05:00 budget cut 2->1 cause=run-queue rq=7.63 cut=4.79 ceiling=4
+2026-12-02T09:14:40-05:00 governor daemon: machine was away 17m51s; frozen run queue 6.94, correcting until it decays
+2026-12-02T09:14:40-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T09:14:40-05:00 budget cut 4->2 cause=run-queue rq=46.06 cut=4.79 ceiling=4
+2026-12-02T09:14:41-05:00 budget cut 2->1 cause=run-queue rq=46.06 cut=4.79 ceiling=4
+2026-12-02T09:32:05-05:00 governor daemon: machine was away 17m21s; frozen run queue 10.06, correcting until it decays
+2026-12-02T09:32:05-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T09:32:06-05:00 budget cut 4->2 cause=run-queue rq=33.41 cut=4.79 ceiling=4
+2026-12-02T09:32:07-05:00 budget cut 2->1 cause=run-queue rq=33.41 cut=4.79 ceiling=4
+2026-12-02T09:49:47-05:00 governor daemon: machine was away 17m36s; frozen run queue 11.93, correcting until it decays
+2026-12-02T09:49:47-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T09:49:47-05:00 budget cut 4->2 cause=run-queue rq=48.18 cut=4.79 ceiling=4
+2026-12-02T09:49:47-05:00 budget cut 2->1 cause=run-queue rq=48.18 cut=4.79 ceiling=4
+2026-12-02T10:05:01-05:00 governor daemon: machine was away 15m10s; frozen run queue 14.83, correcting until it decays
+2026-12-02T10:05:01-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T10:05:01-05:00 budget cut 4->2 cause=run-queue rq=38.54 cut=4.79 ceiling=4
+2026-12-02T10:05:02-05:00 budget cut 2->1 cause=run-queue rq=38.54 cut=4.79 ceiling=4
+2026-12-02T10:20:19-05:00 governor daemon: machine was away 15m13s; frozen run queue 16.73, correcting until it decays
+2026-12-02T10:20:19-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T10:20:19-05:00 budget cut 4->2 cause=run-queue rq=42.66 cut=4.79 ceiling=4
+2026-12-02T10:20:20-05:00 budget cut 2->1 cause=run-queue rq=42.66 cut=4.79 ceiling=4
+2026-12-02T10:35:54-05:00 governor daemon: machine was away 15m30s; frozen run queue 18.80, correcting until it decays
+2026-12-02T10:35:54-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T10:35:54-05:00 budget cut 4->2 cause=run-queue rq=31.64 cut=4.79 ceiling=4
+2026-12-02T10:35:55-05:00 budget cut 2->1 cause=run-queue rq=31.64 cut=4.79 ceiling=4
+2026-12-02T10:51:36-05:00 governor daemon: machine was away 15m37s; frozen run queue 19.83, correcting until it decays
+2026-12-02T10:51:36-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T11:03:18-05:00 governor daemon: machine was away 11m36s; frozen run queue 18.35, correcting until it decays
+2026-12-02T11:03:23-05:00 budget cut 4->2 cause=run-queue rq=6.78 cut=4.79 ceiling=4
+2026-12-02T11:03:24-05:00 budget cut 2->1 cause=run-queue rq=6.78 cut=4.79 ceiling=4
+2026-12-02T11:49:39-05:00 budget climb 1->2 cause=climb rq=1.11 climb=4.29 ceiling=4
+2026-12-02T11:49:40-05:00 budget climb 2->3 cause=climb rq=1.11 climb=4.29 ceiling=4
+2026-12-02T11:50:50-05:00 budget cut 3->1 cause=clock p_frac=0.778 cut=0.78 ceiling=4
+2026-12-02T12:02:36-05:00 budget climb 1->2 cause=climb rq=1.38 climb=4.29 ceiling=4
+2026-12-02T12:02:37-05:00 budget climb 2->3 cause=climb rq=1.29 climb=4.29 ceiling=4
+2026-12-02T12:02:38-05:00 budget climb 3->4 cause=climb rq=1.29 climb=4.29 ceiling=4
+2026-12-02T12:05:12-05:00 budget cut 4->2 cause=clock p_frac=0.780 cut=0.78 ceiling=4
+2026-12-02T12:05:13-05:00 budget cut 2->1 cause=clock p_frac=0.775 cut=0.78 ceiling=4
+2026-12-02T12:07:32-05:00 budget climb 1->2 cause=climb rq=0.98 climb=4.29 ceiling=4
+2026-12-02T12:07:33-05:00 budget climb 2->3 cause=climb rq=0.98 climb=4.29 ceiling=4
+2026-12-02T12:07:34-05:00 budget climb 3->4 cause=climb rq=0.98 climb=4.29 ceiling=4
+2026-12-02T12:07:55-05:00 budget cut 4->2 cause=clock p_frac=0.777 cut=0.78 ceiling=4
+2026-12-02T12:07:56-05:00 budget cut 2->1 cause=clock p_frac=0.769 cut=0.78 ceiling=4
+2026-12-02T12:11:44-05:00 budget climb 1->2 cause=climb rq=1.45 climb=4.29 ceiling=4
+2026-12-02T12:11:45-05:00 budget climb 2->3 cause=climb rq=1.45 climb=4.29 ceiling=4
+2026-12-02T12:11:46-05:00 budget climb 3->4 cause=climb rq=1.45 climb=4.29 ceiling=4
+2026-12-02T12:14:36-05:00 budget cut 4->2 cause=clock p_frac=0.775 cut=0.78 ceiling=4
+2026-12-02T12:14:37-05:00 budget cut 2->1 cause=clock p_frac=0.775 cut=0.78 ceiling=4
+2026-12-02T12:25:16-05:00 governor daemon: machine was away 1m44s; frozen run queue 0.46, correcting until it decays
+2026-12-02T12:25:16-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T12:25:18-05:00 budget cut 4->2 cause=run-queue rq=60.22 cut=4.79 ceiling=4
+2026-12-02T12:25:19-05:00 budget cut 2->1 cause=run-queue rq=60.22 cut=4.79 ceiling=4
+2026-12-02T12:34:03-05:00 governor daemon: machine was away 7m21s; frozen run queue 2.08, correcting until it decays
+2026-12-02T12:34:03-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T12:34:04-05:00 budget cut 4->2 cause=run-queue rq=37.18 cut=4.79 ceiling=4
+2026-12-02T12:34:05-05:00 budget cut 2->1 cause=run-queue rq=37.18 cut=4.79 ceiling=4
+2026-12-02T12:49:50-05:00 governor daemon: machine was away 15m8s; frozen run queue 6.00, correcting until it decays
+2026-12-02T12:49:50-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T12:49:53-05:00 budget cut 4->2 cause=run-queue rq=40.55 cut=4.79 ceiling=4
+2026-12-02T12:49:54-05:00 budget cut 2->1 cause=run-queue rq=40.55 cut=4.79 ceiling=4
+2026-12-02T13:07:17-05:00 governor daemon: machine was away 17m22s; frozen run queue 8.76, correcting until it decays
+2026-12-02T13:07:17-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T13:07:20-05:00 budget cut 4->2 cause=run-queue rq=40.17 cut=4.79 ceiling=4
+2026-12-02T13:07:21-05:00 budget cut 2->1 cause=run-queue rq=40.17 cut=4.79 ceiling=4
+2026-12-02T13:20:20-05:00 governor daemon: machine was away 12m57s; frozen run queue 11.27, correcting until it decays
+2026-12-02T13:20:20-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T13:20:22-05:00 budget cut 4->2 cause=run-queue rq=25.40 cut=4.79 ceiling=4
+2026-12-02T13:20:23-05:00 budget cut 2->1 cause=run-queue rq=25.40 cut=4.79 ceiling=4
+2026-12-02T13:30:05-05:00 governor daemon: machine was away 9m32s; frozen run queue 15.35, correcting until it decays
+2026-12-02T13:30:05-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T13:30:05-05:00 budget cut 4->2 cause=run-queue rq=75.47 cut=4.79 ceiling=4
+2026-12-02T13:30:05-05:00 budget cut 2->1 cause=run-queue rq=75.47 cut=4.79 ceiling=4
+2026-12-02T14:04:15-05:00 budget climb 1->2 cause=climb rq=0.48 climb=4.29 ceiling=4
+2026-12-02T14:04:16-05:00 budget climb 2->3 cause=climb rq=0.48 climb=4.29 ceiling=4
+2026-12-02T14:04:17-05:00 budget climb 3->4 cause=climb rq=0.49 climb=4.29 ceiling=4
+2026-12-02T14:05:11-05:00 budget cut 4->2 cause=clock p_frac=0.778 cut=0.78 ceiling=4
+2026-12-02T14:05:12-05:00 budget cut 2->1 cause=clock p_frac=0.774 cut=0.78 ceiling=4
+2026-12-02T14:15:37-05:00 budget climb 1->2 cause=climb rq=0.56 climb=4.29 ceiling=4
+2026-12-02T14:15:38-05:00 budget climb 2->3 cause=climb rq=0.84 climb=4.29 ceiling=4
+2026-12-02T14:15:39-05:00 budget climb 3->4 cause=climb rq=0.84 climb=4.29 ceiling=4
+2026-12-02T14:16:12-05:00 budget cut 4->2 cause=clock p_frac=0.780 cut=0.78 ceiling=4
+2026-12-02T14:16:13-05:00 budget cut 2->1 cause=clock p_frac=0.774 cut=0.78 ceiling=4
+2026-12-02T14:40:04-05:00 budget climb 1->2 cause=climb rq=2.38 climb=4.29 ceiling=4
+2026-12-02T14:40:05-05:00 budget climb 2->3 cause=climb rq=2.20 climb=4.29 ceiling=4
+2026-12-02T14:44:00-05:00 budget cut 3->1 cause=clock p_frac=0.780 cut=0.78 ceiling=4
+2026-12-02T14:46:27-05:00 budget climb 1->2 cause=climb rq=0.83 climb=4.29 ceiling=4
+2026-12-02T14:46:28-05:00 budget climb 2->3 cause=climb rq=0.83 climb=4.29 ceiling=4
+2026-12-02T14:46:29-05:00 budget climb 3->4 cause=climb rq=0.83 climb=4.29 ceiling=4
+2026-12-02T14:47:18-05:00 budget cut 4->2 cause=clock p_frac=0.779 cut=0.78 ceiling=4
+2026-12-02T14:47:19-05:00 budget cut 2->1 cause=clock p_frac=0.779 cut=0.78 ceiling=4
+2026-12-02T14:49:34-05:00 budget climb 1->2 cause=climb rq=1.40 climb=4.29 ceiling=4
+2026-12-02T14:49:35-05:00 budget climb 2->3 cause=climb rq=1.40 climb=4.29 ceiling=4
+2026-12-02T14:49:36-05:00 budget climb 3->4 cause=climb rq=1.43 climb=4.29 ceiling=4
+2026-12-02T14:50:47-05:00 budget cut 4->2 cause=clock p_frac=0.778 cut=0.78 ceiling=4
+2026-12-02T14:50:48-05:00 budget cut 2->1 cause=clock p_frac=0.772 cut=0.78 ceiling=4
+2026-12-02T15:49:28-05:00 governor daemon: machine was away 30m15s; frozen run queue 34.62, correcting until it decays
+2026-12-02T15:49:28-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-02T15:49:28-05:00 budget cut 4->2 cause=run-queue rq=31.64 cut=4.79 ceiling=4
+2026-12-02T15:49:29-05:00 budget cut 2->1 cause=run-queue rq=31.64 cut=4.79 ceiling=4
+2026-12-02T15:59:42-05:00 budget climb 1->2 cause=climb rq=1.26 climb=4.29 ceiling=4
+2026-12-02T15:59:43-05:00 budget climb 2->3 cause=climb rq=1.26 climb=4.29 ceiling=4
+2026-12-02T15:59:44-05:00 budget climb 3->4 cause=climb rq=1.30 climb=4.29 ceiling=4
+2026-12-02T15:59:58-05:00 budget cut 4->2 cause=clock p_frac=0.779 cut=0.78 ceiling=4
+2026-12-02T15:59:59-05:00 budget cut 2->1 cause=clock p_frac=0.779 cut=0.78 ceiling=4
+2026-12-02T16:24:54-05:00 budget climb 1->2 cause=climb rq=0.87 climb=4.29 ceiling=4
+2026-12-02T16:24:55-05:00 budget climb 2->3 cause=climb rq=0.86 climb=4.29 ceiling=4
+2026-12-02T16:24:56-05:00 budget climb 3->4 cause=climb rq=0.86 climb=4.29 ceiling=4
+2026-12-02T16:25:31-05:00 budget cut 4->2 cause=clock p_frac=0.773 cut=0.78 ceiling=4
+2026-12-02T16:25:32-05:00 budget cut 2->1 cause=clock p_frac=0.770 cut=0.78 ceiling=4
+2026-12-02T18:52:20-05:00 budget restore 1->4 cause=idle rq=0.46 climb=4.29 ceiling=4
+2026-12-02T21:20:42-05:00 budget cut 4->2 cause=run-queue rq=4.86 cut=4.79 ceiling=4
+2026-12-02T21:20:43-05:00 budget cut 2->1 cause=run-queue rq=4.86 cut=4.79 ceiling=4
+2026-12-02T22:11:14-05:00 budget restore 1->4 cause=idle rq=0.73 climb=4.29 ceiling=4
+2026-12-02T23:02:01-05:00 budget cut 4->2 cause=memory swapin=68.2MB/s cut=64.0MB/s ceiling=4
+2026-12-02T23:02:02-05:00 budget cut 2->1 cause=memory swapin=75.0MB/s cut=64.0MB/s ceiling=4
+2026-12-02T23:32:34-05:00 budget climb 1->2 cause=climb rq=2.36 climb=4.29 ceiling=4
+2026-12-02T23:32:35-05:00 budget climb 2->3 cause=climb rq=2.36 climb=4.29 ceiling=4
+2026-12-02T23:34:23-05:00 budget cut 3->1 cause=clock p_frac=0.778 cut=0.78 ceiling=4
+2026-12-02T23:52:50-05:00 budget restore 1->4 cause=idle rq=0.66 climb=4.29 ceiling=4
+2026-12-02T23:55:29-05:00 budget cut 4->2 cause=clock p_frac=0.778 cut=0.78 ceiling=4
+2026-12-02T23:55:30-05:00 budget cut 2->1 cause=clock p_frac=0.778 cut=0.78 ceiling=4
+2026-12-03T00:27:17-05:00 budget climb 1->2 cause=climb rq=0.65 climb=4.29 ceiling=4
+2026-12-03T00:27:18-05:00 budget climb 2->3 cause=climb rq=0.65 climb=4.29 ceiling=4
+2026-12-03T00:27:19-05:00 budget climb 3->4 cause=climb rq=0.65 climb=4.29 ceiling=4
+2026-12-03T00:27:48-05:00 budget cut 4->2 cause=clock p_frac=0.780 cut=0.78 ceiling=4
+2026-12-03T00:27:49-05:00 budget cut 2->1 cause=clock p_frac=0.771 cut=0.78 ceiling=4
+2026-12-03T00:39:14-05:00 budget climb 1->2 cause=climb rq=0.76 climb=4.29 ceiling=4
+2026-12-03T00:39:15-05:00 budget climb 2->3 cause=climb rq=0.76 climb=4.29 ceiling=4
+2026-12-03T00:39:16-05:00 budget climb 3->4 cause=climb rq=0.76 climb=4.29 ceiling=4
+2026-12-03T00:39:47-05:00 budget cut 4->2 cause=clock p_frac=0.773 cut=0.78 ceiling=4
+2026-12-03T00:39:48-05:00 budget cut 2->1 cause=clock p_frac=0.767 cut=0.78 ceiling=4
+2026-12-03T03:49:17-05:00 budget climb 1->2 cause=climb rq=0.67 climb=4.29 ceiling=4
+2026-12-03T03:49:18-05:00 budget climb 2->3 cause=climb rq=0.65 climb=4.29 ceiling=4
+2026-12-03T03:49:19-05:00 budget climb 3->4 cause=climb rq=0.65 climb=4.29 ceiling=4
+2026-12-03T03:50:53-05:00 budget cut 4->2 cause=clock p_frac=0.777 cut=0.78 ceiling=4
+2026-12-03T03:50:54-05:00 budget cut 2->1 cause=clock p_frac=0.771 cut=0.78 ceiling=4
+2026-12-03T04:00:13-05:00 budget restore 1->4 cause=idle rq=0.92 climb=4.29 ceiling=4
+2026-12-03T04:07:52-05:00 budget cut 4->2 cause=clock p_frac=0.775 cut=0.78 ceiling=4
+2026-12-03T04:07:53-05:00 budget cut 2->1 cause=clock p_frac=0.769 cut=0.78 ceiling=4
+2026-12-03T05:11:41-05:00 budget climb 1->2 cause=climb rq=0.45 climb=4.29 ceiling=4
+2026-12-03T05:11:42-05:00 budget climb 2->3 cause=climb rq=0.45 climb=4.29 ceiling=4
+2026-12-03T05:12:23-05:00 budget cut 3->1 cause=clock p_frac=0.779 cut=0.78 ceiling=4
+2026-12-03T05:16:45-05:00 budget climb 1->2 cause=climb rq=0.41 climb=4.29 ceiling=4
+2026-12-03T05:16:46-05:00 budget climb 2->3 cause=climb rq=0.50 climb=4.29 ceiling=4
+2026-12-03T05:19:19-05:00 budget cut 3->1 cause=clock p_frac=0.779 cut=0.78 ceiling=4
+2026-12-03T05:20:11-05:00 budget climb 1->2 cause=climb rq=0.61 climb=4.29 ceiling=4
+2026-12-03T05:20:12-05:00 budget climb 2->3 cause=climb rq=0.61 climb=4.29 ceiling=4
+2026-12-03T05:25:11-05:00 budget cut 3->1 cause=clock p_frac=0.774 cut=0.78 ceiling=4
+2026-12-03T06:57:20-05:00 budget climb 1->2 cause=climb rq=0.43 climb=4.29 ceiling=4
+2026-12-03T06:57:21-05:00 budget climb 2->3 cause=climb rq=0.43 climb=4.29 ceiling=4
+2026-12-03T06:57:22-05:00 budget climb 3->4 cause=climb rq=0.43 climb=4.29 ceiling=4
+2026-12-03T06:58:55-05:00 budget cut 4->2 cause=clock p_frac=0.780 cut=0.78 ceiling=4
+2026-12-03T06:58:56-05:00 budget cut 2->1 cause=clock p_frac=0.780 cut=0.78 ceiling=4
+2026-12-03T07:20:05-05:00 budget restore 1->4 cause=idle rq=0.53 climb=4.29 ceiling=4
+2026-12-03T13:37:08-05:00 budget cut 4->2 cause=memory swapin=68.1MB/s cut=64.0MB/s ceiling=4
+2026-12-03T13:37:09-05:00 budget cut 2->1 cause=memory swapin=70.9MB/s cut=64.0MB/s ceiling=4
+2026-12-03T13:41:52-05:00 budget climb 1->2 cause=climb rq=2.61 climb=4.29 ceiling=4
+2026-12-03T13:41:53-05:00 budget climb 2->3 cause=climb rq=2.61 climb=4.29 ceiling=4
+2026-12-03T14:15:42-05:00 budget restore 3->4 cause=idle rq=0.44 climb=4.29 ceiling=4
+2026-12-03T14:58:30-05:00 budget cut 4->2 cause=memory swapin=66.9MB/s cut=64.0MB/s ceiling=4
+2026-12-03T14:58:31-05:00 budget cut 2->1 cause=memory swapin=72.1MB/s cut=64.0MB/s ceiling=4
+2026-12-03T15:18:30-05:00 budget climb 1->2 cause=climb rq=0.61 climb=4.29 ceiling=4
+2026-12-03T15:18:31-05:00 budget climb 2->3 cause=climb rq=0.61 climb=4.29 ceiling=4
+2026-12-03T15:26:35-05:00 budget restore 3->4 cause=idle rq=0.36 climb=4.29 ceiling=4
+2026-12-03T16:20:03-05:00 budget cut 4->2 cause=clock p_frac=0.770 cut=0.78 ceiling=4
+2026-12-03T16:20:04-05:00 budget cut 2->1 cause=clock p_frac=0.770 cut=0.78 ceiling=4
+2026-12-03T16:22:33-05:00 budget climb 1->2 cause=climb rq=0.83 climb=4.29 ceiling=4
+2026-12-03T16:22:34-05:00 budget climb 2->3 cause=climb rq=0.83 climb=4.29 ceiling=4
+2026-12-03T16:22:35-05:00 budget climb 3->4 cause=climb rq=0.79 climb=4.29 ceiling=4
+2026-12-03T16:38:14-05:00 budget cut 4->2 cause=clock p_frac=0.778 cut=0.78 ceiling=4
+2026-12-03T16:38:15-05:00 budget cut 2->1 cause=clock p_frac=0.777 cut=0.78 ceiling=4
+2026-12-03T16:55:12-05:00 budget restore 1->4 cause=idle rq=0.68 climb=4.29 ceiling=4
+2026-12-03T17:00:26-05:00 budget cut 4->2 cause=clock p_frac=0.777 cut=0.78 ceiling=4
+2026-12-03T17:00:27-05:00 budget cut 2->1 cause=clock p_frac=0.776 cut=0.78 ceiling=4
+2026-12-03T17:05:23-05:00 budget restore 1->4 cause=idle rq=0.26 climb=4.29 ceiling=4
+2026-12-03T17:13:01-05:00 budget cut 4->2 cause=clock p_frac=0.780 cut=0.78 ceiling=4
+2026-12-03T17:13:02-05:00 budget cut 2->1 cause=clock p_frac=0.778 cut=0.78 ceiling=4
+2026-12-03T17:25:14-05:00 budget restore 1->4 cause=idle rq=0.87 climb=4.29 ceiling=4
+2026-12-03T17:25:49-05:00 budget cut 4->2 cause=clock p_frac=0.778 cut=0.78 ceiling=4
+2026-12-03T17:25:50-05:00 budget cut 2->1 cause=clock p_frac=0.778 cut=0.78 ceiling=4
+2026-12-03T18:35:50-05:00 governor daemon: machine was away 4m41s; frozen run queue 0.90, correcting until it decays
+2026-12-03T18:35:50-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-03T18:35:54-05:00 budget cut 4->2 cause=run-queue rq=15.27 cut=4.79 ceiling=4
+2026-12-03T18:35:55-05:00 budget cut 2->1 cause=run-queue rq=15.27 cut=4.79 ceiling=4
+2026-12-03T18:52:51-05:00 governor daemon: machine was away 15m15s; frozen run queue 2.61, correcting until it decays
+2026-12-03T18:52:51-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-03T19:10:28-05:00 governor daemon: machine was away 17m31s; frozen run queue 2.59, correcting until it decays
+2026-12-03T19:10:29-05:00 budget cut 4->2 cause=run-queue rq=18.65 cut=4.79 ceiling=4
+2026-12-03T19:10:30-05:00 budget cut 2->1 cause=run-queue rq=18.65 cut=4.79 ceiling=4
+2026-12-03T19:18:40-05:00 governor daemon: machine was away 8m6s; frozen run queue 3.87, correcting until it decays
+2026-12-03T19:18:40-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-03T19:18:41-05:00 budget cut 4->2 cause=run-queue rq=14.89 cut=4.79 ceiling=4
+2026-12-03T19:18:42-05:00 budget cut 2->1 cause=run-queue rq=14.89 cut=4.79 ceiling=4
+2026-12-03T19:20:53-05:00 governor daemon: machine was away 1m42s; frozen run queue 10.15, correcting until it decays
+2026-12-03T19:20:53-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-03T19:20:55-05:00 budget cut 4->2 cause=run-queue rq=13.88 cut=4.79 ceiling=4
+2026-12-03T19:20:56-05:00 budget cut 2->1 cause=run-queue rq=13.88 cut=4.79 ceiling=4
+2026-12-03T19:36:36-05:00 governor daemon: machine was away 15m33s; frozen run queue 9.66, correcting until it decays
+2026-12-03T19:36:36-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-03T19:36:38-05:00 budget cut 4->2 cause=run-queue rq=44.93 cut=4.79 ceiling=4
+2026-12-03T19:36:39-05:00 budget cut 2->1 cause=run-queue rq=44.93 cut=4.79 ceiling=4
+2026-12-03T19:50:08-05:00 governor daemon: machine was away 13m26s; frozen run queue 12.48, correcting until it decays
+2026-12-03T19:50:08-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-03T19:50:09-05:00 budget cut 4->2 cause=run-queue rq=55.44 cut=4.79 ceiling=4
+2026-12-03T19:50:10-05:00 budget cut 2->1 cause=run-queue rq=55.44 cut=4.79 ceiling=4
+2026-12-03T19:55:16-05:00 governor daemon: machine was away 4m53s; frozen run queue 14.12, correcting until it decays
+2026-12-03T19:55:16-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-03T19:55:16-05:00 budget cut 4->2 cause=run-queue rq=49.05 cut=4.79 ceiling=4
+2026-12-03T19:55:18-05:00 budget cut 2->1 cause=run-queue rq=49.05 cut=4.79 ceiling=4
+2026-12-03T20:04:42-05:00 governor daemon: machine was away 9m10s; frozen run queue 14.40, correcting until it decays
+2026-12-03T20:04:42-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-03T20:04:42-05:00 budget cut 4->2 cause=run-queue rq=59.32 cut=4.79 ceiling=4
+2026-12-03T20:04:46-05:00 budget cut 2->1 cause=run-queue rq=59.32 cut=4.79 ceiling=4
+2026-12-04T02:28:39-05:00 budget restore 1->4 cause=idle rq=0.47 climb=4.29 ceiling=4
+2026-12-04T10:53:53-05:00 budget cut 4->2 cause=clock p_frac=0.780 cut=0.78 ceiling=4
+2026-12-04T10:53:54-05:00 budget cut 2->1 cause=clock p_frac=0.778 cut=0.78 ceiling=4
+2026-12-04T11:28:24-05:00 governor daemon: machine was away 5m38s; frozen run queue 0.63, correcting until it decays
+2026-12-04T11:28:24-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T11:43:40-05:00 governor daemon: machine was away 15m0s; frozen run queue 0.70, correcting until it decays
+2026-12-04T11:54:59-05:00 governor daemon: machine was away 11m14s; frozen run queue 0.67, correcting until it decays
+2026-12-04T11:55:07-05:00 budget cut 4->2 cause=run-queue rq=18.15 cut=4.79 ceiling=4
+2026-12-04T11:55:08-05:00 budget cut 2->1 cause=run-queue rq=18.15 cut=4.79 ceiling=4
+2026-12-04T11:57:14-05:00 governor daemon: machine was away 1m47s; frozen run queue 5.83, correcting until it decays
+2026-12-04T11:57:14-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T11:57:14-05:00 budget cut 4->2 cause=run-queue rq=6.38 cut=4.79 ceiling=4
+2026-12-04T11:57:15-05:00 budget cut 2->1 cause=run-queue rq=6.38 cut=4.79 ceiling=4
+2026-12-04T11:59:47-05:00 governor daemon: machine was away 2m5s; frozen run queue 4.10, correcting until it decays
+2026-12-04T11:59:47-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T11:59:49-05:00 budget cut 4->2 cause=run-queue rq=10.01 cut=4.79 ceiling=4
+2026-12-04T11:59:50-05:00 budget cut 2->1 cause=run-queue rq=10.01 cut=4.79 ceiling=4
+2026-12-04T12:04:24-05:00 governor daemon: machine was away 4m17s; frozen run queue 3.73, correcting until it decays
+2026-12-04T12:04:24-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T12:04:26-05:00 budget cut 4->2 cause=run-queue rq=8.51 cut=4.79 ceiling=4
+2026-12-04T12:04:27-05:00 budget cut 2->1 cause=run-queue rq=8.51 cut=4.79 ceiling=4
+2026-12-04T12:21:50-05:00 governor daemon: machine was away 17m17s; frozen run queue 3.82, correcting until it decays
+2026-12-04T12:21:50-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T12:27:01-05:00 governor daemon: machine was away 4m47s; frozen run queue 2.95, correcting until it decays
+2026-12-04T12:27:37-05:00 budget cut 4->2 cause=clock p_frac=0.780 cut=0.78 ceiling=4
+2026-12-04T12:27:38-05:00 budget cut 2->1 cause=clock p_frac=0.743 cut=0.78 ceiling=4
+2026-12-04T12:28:49-05:00 governor daemon: machine was away 1m8s; frozen run queue 2.52, correcting until it decays
+2026-12-04T12:28:49-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T12:30:40-05:00 governor daemon: machine was away 1m18s; frozen run queue 1.89, correcting until it decays
+2026-12-04T12:32:36-05:00 governor daemon: machine was away 1m46s; frozen run queue 1.68, correcting until it decays
+2026-12-04T12:32:37-05:00 budget cut 4->2 cause=run-queue rq=12.14 cut=4.79 ceiling=4
+2026-12-04T12:32:38-05:00 budget cut 2->1 cause=run-queue rq=12.14 cut=4.79 ceiling=4
+2026-12-04T12:47:46-05:00 governor daemon: machine was away 15m0s; frozen run queue 2.37, correcting until it decays
+2026-12-04T12:47:46-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T12:47:47-05:00 budget cut 4->2 cause=run-queue rq=35.30 cut=4.79 ceiling=4
+2026-12-04T12:47:48-05:00 budget cut 2->1 cause=run-queue rq=35.30 cut=4.79 ceiling=4
+2026-12-04T12:51:56-05:00 governor daemon: machine was away 3m47s; frozen run queue 4.46, correcting until it decays
+2026-12-04T12:51:56-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T12:51:59-05:00 budget cut 4->2 cause=run-queue rq=13.14 cut=4.79 ceiling=4
+2026-12-04T12:52:00-05:00 budget cut 2->1 cause=run-queue rq=13.14 cut=4.79 ceiling=4
+2026-12-04T13:06:25-05:00 governor daemon: machine was away 13m42s; frozen run queue 3.13, correcting until it decays
+2026-12-04T13:06:25-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T13:06:26-05:00 budget cut 4->2 cause=run-queue rq=17.65 cut=4.79 ceiling=4
+2026-12-04T13:06:27-05:00 budget cut 2->1 cause=run-queue rq=17.65 cut=4.79 ceiling=4
+2026-12-04T13:11:57-05:00 governor daemon: machine was away 5m9s; frozen run queue 4.88, correcting until it decays
+2026-12-04T13:11:57-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T13:12:45-05:00 budget cut 4->2 cause=clock p_frac=0.775 cut=0.78 ceiling=4
+2026-12-04T13:12:46-05:00 budget cut 2->1 cause=clock p_frac=0.768 cut=0.78 ceiling=4
+2026-12-04T13:13:51-05:00 governor daemon: machine was away 44s; frozen run queue 2.57, correcting until it decays
+2026-12-04T13:13:51-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T13:14:47-05:00 governor daemon: machine was away 48s; frozen run queue 2.30, correcting until it decays
+2026-12-04T13:14:49-05:00 budget cut 4->2 cause=run-queue rq=6.76 cut=4.79 ceiling=4
+2026-12-04T13:14:50-05:00 budget cut 2->1 cause=run-queue rq=6.76 cut=4.79 ceiling=4
+2026-12-04T13:29:57-05:00 governor daemon: machine was away 15m1s; frozen run queue 2.47, correcting until it decays
+2026-12-04T13:29:57-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T13:30:00-05:00 budget cut 4->2 cause=run-queue rq=18.27 cut=4.79 ceiling=4
+2026-12-04T13:30:01-05:00 budget cut 2->1 cause=run-queue rq=18.27 cut=4.79 ceiling=4
+2026-12-04T13:36:56-05:00 governor daemon: machine was away 6m37s; frozen run queue 2.99, correcting until it decays
+2026-12-04T13:36:56-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T13:52:28-05:00 governor daemon: machine was away 15m0s; frozen run queue 2.28, correcting until it decays
+2026-12-04T13:52:33-05:00 budget cut 4->2 cause=run-queue rq=8.07 cut=4.79 ceiling=4
+2026-12-04T13:52:34-05:00 budget cut 2->1 cause=run-queue rq=8.07 cut=4.79 ceiling=4
+2026-12-04T14:08:00-05:00 governor daemon: machine was away 15m0s; frozen run queue 3.55, correcting until it decays
+2026-12-04T14:08:00-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T14:23:24-05:00 governor daemon: machine was away 15m0s; frozen run queue 2.91, correcting until it decays
+2026-12-04T14:24:46-05:00 governor daemon: machine was away 58s; frozen run queue 2.15, correcting until it decays
+2026-12-04T14:24:46-05:00 budget cut 4->2 cause=run-queue rq=6.88 cut=4.79 ceiling=4
+2026-12-04T14:24:47-05:00 budget cut 2->1 cause=run-queue rq=6.88 cut=4.79 ceiling=4
+2026-12-04T14:46:50-05:00 governor daemon: machine was away 15m50s; frozen run queue 1.56, correcting until it decays
+2026-12-04T14:46:50-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T14:46:51-05:00 budget cut 4->2 cause=run-queue rq=51.08 cut=4.79 ceiling=4
+2026-12-04T14:46:52-05:00 budget cut 2->1 cause=run-queue rq=51.08 cut=4.79 ceiling=4
+2026-12-04T14:59:44-05:00 governor daemon: machine was away 12m23s; frozen run queue 10.43, correcting until it decays
+2026-12-04T14:59:44-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T14:59:47-05:00 budget cut 4->2 cause=run-queue rq=42.05 cut=4.79 ceiling=4
+2026-12-04T14:59:48-05:00 budget cut 2->1 cause=run-queue rq=42.05 cut=4.79 ceiling=4
+2026-12-04T15:18:15-05:00 governor daemon: machine was away 17m47s; frozen run queue 12.70, correcting until it decays
+2026-12-04T15:18:15-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T15:34:57-05:00 governor daemon: machine was away 16m36s; frozen run queue 11.28, correcting until it decays
+2026-12-04T15:35:01-05:00 budget cut 4->2 cause=run-queue rq=5.74 cut=4.79 ceiling=4
+2026-12-04T15:52:28-05:00 governor daemon: machine was away 17m25s; frozen run queue 10.84, correcting until it decays
+2026-12-04T15:52:28-05:00 budget restore 2->4 cause=wake ceiling=4
+2026-12-04T16:10:01-05:00 governor daemon: machine was away 17m28s; frozen run queue 10.30, correcting until it decays
+2026-12-04T16:27:04-05:00 governor daemon: machine was away 16m58s; frozen run queue 9.60, correcting until it decays
+2026-12-04T16:31:50-05:00 governor daemon: machine was away 4m41s; frozen run queue 9.13, correcting until it decays
+2026-12-04T16:49:52-05:00 governor daemon: machine was away 17m55s; frozen run queue 8.50, correcting until it decays
+2026-12-04T17:07:43-05:00 governor daemon: machine was away 17m45s; frozen run queue 7.35, correcting until it decays
+2026-12-04T17:25:35-05:00 governor daemon: machine was away 17m48s; frozen run queue 6.84, correcting until it decays
+2026-12-04T17:32:49-05:00 governor daemon: machine was away 6m56s; frozen run queue 5.58, correcting until it decays
+2026-12-04T17:49:22-05:00 governor daemon: machine was away 16m25s; frozen run queue 5.18, correcting until it decays
+2026-12-04T18:05:50-05:00 governor daemon: machine was away 16m23s; frozen run queue 4.84, correcting until it decays
+2026-12-04T18:05:51-05:00 budget cut 4->2 cause=run-queue rq=11.13 cut=4.79 ceiling=4
+2026-12-04T18:05:52-05:00 budget cut 2->1 cause=run-queue rq=11.13 cut=4.79 ceiling=4
+2026-12-04T18:21:49-05:00 governor daemon: machine was away 15m54s; frozen run queue 5.34, correcting until it decays
+2026-12-04T18:21:49-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T18:21:50-05:00 budget cut 4->2 cause=run-queue rq=27.53 cut=4.79 ceiling=4
+2026-12-04T18:21:51-05:00 budget cut 2->1 cause=run-queue rq=27.53 cut=4.79 ceiling=4
+2026-12-04T18:33:49-05:00 governor daemon: machine was away 11m55s; frozen run queue 7.11, correcting until it decays
+2026-12-04T18:33:49-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T18:33:49-05:00 budget cut 4->2 cause=run-queue rq=33.04 cut=4.79 ceiling=4
+2026-12-04T18:33:50-05:00 budget cut 2->1 cause=run-queue rq=33.04 cut=4.79 ceiling=4
+2026-12-04T18:50:53-05:00 governor daemon: machine was away 16m54s; frozen run queue 8.52, correcting until it decays
+2026-12-04T18:50:53-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T19:06:44-05:00 governor daemon: machine was away 15m47s; frozen run queue 8.22, correcting until it decays
+2026-12-04T19:23:29-05:00 governor daemon: machine was away 16m40s; frozen run queue 7.72, correcting until it decays
+2026-12-04T19:34:49-05:00 governor daemon: machine was away 11m15s; frozen run queue 7.37, correcting until it decays
+2026-12-04T19:34:50-05:00 budget cut 4->2 cause=run-queue rq=10.75 cut=4.79 ceiling=4
+2026-12-04T19:34:51-05:00 budget cut 2->1 cause=run-queue rq=10.75 cut=4.79 ceiling=4
+2026-12-04T19:51:46-05:00 governor daemon: machine was away 16m47s; frozen run queue 7.15, correcting until it decays
+2026-12-04T19:51:47-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T20:07:53-05:00 governor daemon: machine was away 16m1s; frozen run queue 6.22, correcting until it decays
+2026-12-04T20:24:20-05:00 governor daemon: machine was away 16m22s; frozen run queue 5.77, correcting until it decays
+2026-12-04T20:35:49-05:00 governor daemon: machine was away 11m24s; frozen run queue 5.43, correcting until it decays
+2026-12-04T20:53:01-05:00 governor daemon: machine was away 17m4s; frozen run queue 5.05, correcting until it decays
+2026-12-04T21:09:18-05:00 governor daemon: machine was away 16m13s; frozen run queue 4.98, correcting until it decays
+2026-12-04T21:09:19-05:00 budget cut 4->2 cause=run-queue rq=33.79 cut=4.79 ceiling=4
+2026-12-04T21:09:20-05:00 budget cut 2->1 cause=run-queue rq=33.79 cut=4.79 ceiling=4
+2026-12-04T21:25:42-05:00 governor daemon: machine was away 16m18s; frozen run queue 7.29, correcting until it decays
+2026-12-04T21:25:42-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T21:25:42-05:00 budget cut 4->2 cause=run-queue rq=30.41 cut=4.79 ceiling=4
+2026-12-04T21:25:43-05:00 budget cut 2->1 cause=run-queue rq=30.41 cut=4.79 ceiling=4
+2026-12-04T21:36:49-05:00 governor daemon: machine was away 11m2s; frozen run queue 9.14, correcting until it decays
+2026-12-04T21:36:49-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T21:36:49-05:00 budget cut 4->2 cause=run-queue rq=31.03 cut=4.79 ceiling=4
+2026-12-04T21:36:50-05:00 budget cut 2->1 cause=run-queue rq=31.03 cut=4.79 ceiling=4
+2026-12-04T21:54:58-05:00 governor daemon: machine was away 17m43s; frozen run queue 8.61, correcting until it decays
+2026-12-04T21:54:58-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T22:04:55-05:00 governor daemon: machine was away 9m52s; frozen run queue 7.96, correcting until it decays
+2026-12-04T22:05:00-05:00 budget cut 4->2 cause=run-queue rq=18.91 cut=4.79 ceiling=4
+2026-12-04T22:05:00-05:00 budget cut 2->1 cause=run-queue rq=18.91 cut=4.79 ceiling=4
+2026-12-04T22:20:48-05:00 governor daemon: machine was away 15m43s; frozen run queue 9.64, correcting until it decays
+2026-12-04T22:20:48-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T22:20:48-05:00 budget cut 4->2 cause=run-queue rq=66.71 cut=4.79 ceiling=4
+2026-12-04T22:20:49-05:00 budget cut 2->1 cause=run-queue rq=66.71 cut=4.79 ceiling=4
+2026-12-04T22:36:24-05:00 governor daemon: machine was away 15m0s; frozen run queue 19.34, correcting until it decays
+2026-12-04T22:36:24-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T22:36:24-05:00 budget cut 4->2 cause=run-queue rq=18.25 cut=4.79 ceiling=4
+2026-12-04T22:36:25-05:00 budget cut 2->1 cause=run-queue rq=18.25 cut=4.79 ceiling=4
+2026-12-04T22:37:50-05:00 governor daemon: machine was away 1m2s; frozen run queue 15.76, correcting until it decays
+2026-12-04T22:37:50-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T22:37:50-05:00 budget cut 4->2 cause=run-queue rq=27.52 cut=4.79 ceiling=4
+2026-12-04T22:37:51-05:00 budget cut 2->1 cause=run-queue rq=27.52 cut=4.79 ceiling=4
+2026-12-04T22:51:59-05:00 governor daemon: machine was away 13m51s; frozen run queue 13.50, correcting until it decays
+2026-12-04T22:51:59-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T22:52:07-05:00 budget cut 4->2 cause=run-queue rq=8.48 cut=4.79 ceiling=4
+2026-12-04T22:52:08-05:00 budget cut 2->1 cause=run-queue rq=8.48 cut=4.79 ceiling=4
+2026-12-04T22:53:54-05:00 governor daemon: machine was away 1m40s; frozen run queue 12.34, correcting until it decays
+2026-12-04T22:53:54-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-04T22:53:57-05:00 budget cut 4->2 cause=run-queue rq=59.57 cut=4.79 ceiling=4
+2026-12-04T22:53:58-05:00 budget cut 2->1 cause=run-queue rq=59.57 cut=4.79 ceiling=4
+2026-12-04T23:07:01-05:00 budget cut 4->2 cause=clock p_frac=0.778 cut=0.78 ceiling=4
+2026-12-04T23:07:02-05:00 budget cut 2->1 cause=clock p_frac=0.771 cut=0.78 ceiling=4
+2026-12-04T23:28:13-05:00 budget restore 1->4 cause=idle rq=0.60 climb=5.58 ceiling=4
+2026-12-04T23:34:46-05:00 budget cut 4->2 cause=run-queue rq=7.45 cut=6.08 ceiling=4
+2026-12-04T23:34:47-05:00 budget cut 2->1 cause=run-queue rq=7.45 cut=6.08 ceiling=4
+2026-12-05T00:48:18-05:00 governor daemon: machine was away 10m11s; frozen run queue 5.26, correcting until it decays
+2026-12-05T00:48:18-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T00:48:20-05:00 budget cut 4->2 cause=run-queue rq=86.62 cut=6.08 ceiling=4
+2026-12-05T00:48:21-05:00 budget cut 2->1 cause=run-queue rq=86.62 cut=6.08 ceiling=4
+2026-12-05T00:55:53-05:00 governor daemon: machine was away 6m7s; frozen run queue 7.31, correcting until it decays
+2026-12-05T00:55:53-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T00:55:58-05:00 budget cut 4->2 cause=run-queue rq=9.24 cut=6.08 ceiling=4
+2026-12-05T00:55:59-05:00 budget cut 2->1 cause=run-queue rq=9.24 cut=6.08 ceiling=4
+2026-12-05T01:12:12-05:00 governor daemon: machine was away 15m30s; frozen run queue 4.20, correcting until it decays
+2026-12-05T01:12:12-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T01:12:18-05:00 budget cut 4->2 cause=run-queue rq=18.44 cut=6.08 ceiling=4
+2026-12-05T01:12:18-05:00 budget cut 2->1 cause=run-queue rq=18.44 cut=6.08 ceiling=4
+2026-12-05T02:47:43-05:00 budget restore 1->4 cause=idle rq=0.44 climb=5.58 ceiling=4
+2026-12-05T03:46:48-05:00 budget cut 4->1 cause=thermal thermal=serious ceiling=4
+2026-12-05T04:02:21-05:00 governor daemon: machine was away 15m30s; frozen run queue 0.51, correcting until it decays
+2026-12-05T04:02:21-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T04:02:21-05:00 budget cut 4->1 cause=thermal thermal=serious ceiling=4
+2026-12-05T04:06:55-05:00 budget restore 1->4 cause=idle rq=0.41 climb=5.58 ceiling=4
+2026-12-05T04:35:17-05:00 budget cut 4->1 cause=thermal thermal=serious ceiling=4
+2026-12-05T04:48:20-05:00 budget restore 1->4 cause=idle rq=0.42 climb=5.58 ceiling=4
+2026-12-05T10:22:13-05:00 budget cut 4->2 cause=memory swapin=66.8MB/s cut=64.0MB/s ceiling=4
+2026-12-05T10:22:14-05:00 budget cut 2->1 cause=memory swapin=68.3MB/s cut=64.0MB/s ceiling=4
+2026-12-05T10:24:15-05:00 budget restore 1->4 cause=idle rq=2.11 climb=5.58 ceiling=4
+2026-12-05T10:40:02-05:00 budget cut 4->2 cause=run-queue rq=7.52 cut=6.08 ceiling=4
+2026-12-05T10:40:03-05:00 budget cut 2->1 cause=run-queue rq=7.52 cut=6.08 ceiling=4
+2026-12-05T10:45:36-05:00 budget restore 1->4 cause=idle rq=0.82 climb=5.58 ceiling=4
+2026-12-05T11:04:22-05:00 governor daemon: machine was away 2m14s; frozen run queue 0.50, correcting until it decays
+2026-12-05T11:04:22-05:00 budget cut 4->1 cause=thermal thermal=serious ceiling=4
+2026-12-05T11:05:57-05:00 budget restore 1->4 cause=idle rq=1.57 climb=5.58 ceiling=4
+2026-12-05T11:11:31-05:00 budget cut 4->2 cause=run-queue rq=7.54 cut=6.08 ceiling=4
+2026-12-05T11:11:31-05:00 budget cut 2->1 cause=run-queue rq=7.54 cut=6.08 ceiling=4
+2026-12-05T11:14:47-05:00 governor daemon: machine was away 3m0s; frozen run queue 9.05, correcting until it decays
+2026-12-05T11:14:47-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T11:14:49-05:00 budget cut 4->2 cause=run-queue rq=58.20 cut=6.08 ceiling=4
+2026-12-05T11:14:49-05:00 budget cut 2->1 cause=run-queue rq=58.20 cut=6.08 ceiling=4
+2026-12-05T11:30:36-05:00 governor daemon: machine was away 8m17s; frozen run queue 0.59, correcting until it decays
+2026-12-05T11:30:37-05:00 budget cut 4->2 cause=run-queue rq=64.35 cut=5.42 ceiling=4
+2026-12-05T11:30:38-05:00 budget cut 2->1 cause=run-queue rq=64.35 cut=5.42 ceiling=4
+2026-12-05T11:32:06-05:00 budget restore 1->4 cause=idle rq=2.05 climb=7.74 ceiling=4
+2026-12-05T11:35:22-05:00 budget cut 4->2 cause=run-queue rq=8.60 cut=8.24 ceiling=4
+2026-12-05T11:35:22-05:00 budget cut 2->1 cause=run-queue rq=8.60 cut=8.24 ceiling=4
+2026-12-05T11:44:30-05:00 governor daemon: machine was away 1m20s; frozen run queue 0.70, correcting until it decays
+2026-12-05T11:44:30-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T11:46:49-05:00 governor daemon: machine was away 2m12s; frozen run queue 0.72, correcting until it decays
+2026-12-05T11:47:32-05:00 governor daemon: machine was away 35s; frozen run queue 0.68, correcting until it decays
+2026-12-05T11:47:34-05:00 budget cut 4->2 cause=run-queue rq=9.14 cut=8.24 ceiling=4
+2026-12-05T11:47:35-05:00 budget cut 2->1 cause=run-queue rq=9.14 cut=8.24 ceiling=4
+2026-12-05T11:49:04-05:00 governor daemon: machine was away 53s; frozen run queue 1.30, correcting until it decays
+2026-12-05T11:49:05-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T11:50:12-05:00 governor daemon: machine was away 39s; frozen run queue 1.12, correcting until it decays
+2026-12-05T11:50:44-05:00 budget cut 4->2 cause=run-queue rq=25.27 cut=8.24 ceiling=4
+2026-12-05T11:50:45-05:00 budget cut 2->1 cause=run-queue rq=25.27 cut=8.24 ceiling=4
+2026-12-05T11:53:17-05:00 budget climb 1->2 cause=climb rq=1.43 climb=7.74 ceiling=4
+2026-12-05T11:53:18-05:00 budget climb 2->3 cause=climb rq=1.43 climb=7.74 ceiling=4
+2026-12-05T11:53:19-05:00 budget climb 3->4 cause=climb rq=1.35 climb=7.74 ceiling=4
+2026-12-05T11:54:53-05:00 budget cut 4->2 cause=clock p_frac=0.779 cut=0.78 ceiling=4
+2026-12-05T11:54:54-05:00 budget cut 2->1 cause=clock p_frac=0.779 cut=0.78 ceiling=4
+2026-12-05T12:09:02-05:00 budget climb 1->2 cause=climb rq=0.73 climb=7.74 ceiling=4
+2026-12-05T12:09:03-05:00 budget climb 2->3 cause=climb rq=0.73 climb=7.74 ceiling=4
+2026-12-05T12:09:04-05:00 budget climb 3->4 cause=climb rq=0.73 climb=7.74 ceiling=4
+2026-12-05T12:12:20-05:00 budget cut 4->2 cause=run-queue rq=10.57 cut=8.24 ceiling=4
+2026-12-05T12:12:21-05:00 budget cut 2->1 cause=run-queue rq=10.57 cut=8.24 ceiling=4
+2026-12-05T12:16:14-05:00 budget climb 1->2 cause=climb rq=5.53 climb=7.74 ceiling=4
+2026-12-05T12:16:15-05:00 budget climb 2->3 cause=climb rq=5.53 climb=7.74 ceiling=4
+2026-12-05T12:16:16-05:00 budget climb 3->4 cause=climb rq=5.96 climb=7.74 ceiling=4
+2026-12-05T12:16:26-05:00 budget cut 4->2 cause=run-queue rq=9.31 cut=8.24 ceiling=4
+2026-12-05T12:16:27-05:00 budget cut 2->1 cause=run-queue rq=9.31 cut=8.24 ceiling=4
+2026-12-05T12:22:41-05:00 budget restore 1->4 cause=idle rq=0.30 climb=7.74 ceiling=4
+2026-12-05T12:44:21-05:00 budget cut 4->2 cause=run-queue rq=9.91 cut=8.24 ceiling=4
+2026-12-05T12:44:22-05:00 budget cut 2->1 cause=run-queue rq=9.91 cut=8.24 ceiling=4
+2026-12-05T13:03:41-05:00 budget restore 1->4 cause=idle rq=3.14 climb=7.74 ceiling=4
+2026-12-05T13:15:13-05:00 budget cut 4->2 cause=run-queue rq=10.64 cut=8.24 ceiling=4
+2026-12-05T13:15:14-05:00 budget cut 2->1 cause=run-queue rq=10.64 cut=8.24 ceiling=4
+2026-12-05T14:58:34-05:00 budget restore 1->4 cause=idle rq=0.58 climb=7.74 ceiling=4
+2026-12-05T15:08:47-05:00 budget cut 4->2 cause=clock p_frac=0.775 cut=0.78 ceiling=4
+2026-12-05T15:08:48-05:00 budget cut 2->1 cause=clock p_frac=0.771 cut=0.78 ceiling=4
+2026-12-05T15:10:17-05:00 budget restore 1->4 cause=idle rq=0.52 climb=7.74 ceiling=4
+2026-12-05T16:35:55-05:00 budget cut 4->2 cause=run-queue rq=10.16 cut=8.24 ceiling=4
+2026-12-05T16:35:56-05:00 budget cut 2->1 cause=run-queue rq=10.16 cut=8.24 ceiling=4
+2026-12-05T16:45:05-05:00 budget climb 1->2 cause=climb rq=4.72 climb=7.74 ceiling=4
+2026-12-05T16:45:06-05:00 budget climb 2->3 cause=climb rq=4.45 climb=7.74 ceiling=4
+2026-12-05T16:45:07-05:00 budget climb 3->4 cause=climb rq=4.45 climb=7.74 ceiling=4
+2026-12-05T16:50:26-05:00 budget cut 4->2 cause=run-queue rq=8.53 cut=8.24 ceiling=4
+2026-12-05T16:50:27-05:00 budget cut 2->1 cause=run-queue rq=8.53 cut=8.24 ceiling=4
+2026-12-05T17:09:24-05:00 governor daemon: machine was away 1m7s; frozen run queue 0.27, correcting until it decays
+2026-12-05T17:09:24-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T17:12:58-05:00 governor daemon: machine was away 1m30s; frozen run queue 5.01, correcting until it decays
+2026-12-05T17:14:26-05:00 governor daemon: machine was away 1m2s; frozen run queue 3.53, correcting until it decays
+2026-12-05T17:15:05-05:00 governor daemon: machine was away 31s; frozen run queue 3.26, correcting until it decays
+2026-12-05T17:19:38-05:00 governor daemon: machine was away 4m26s; frozen run queue 2.83, correcting until it decays
+2026-12-05T17:34:46-05:00 governor daemon: machine was away 15m0s; frozen run queue 2.64, correcting until it decays
+2026-12-05T17:41:04-05:00 governor daemon: machine was away 5m54s; frozen run queue 2.29, correcting until it decays
+2026-12-05T17:45:27-05:00 governor daemon: machine was away 3m50s; frozen run queue 1.46, correcting until it decays
+2026-12-05T17:46:10-05:00 governor daemon: machine was away 31s; frozen run queue 1.33, correcting until it decays
+2026-12-05T17:49:11-05:00 governor daemon: machine was away 2m36s; frozen run queue 1.11, correcting until it decays
+2026-12-05T17:49:12-05:00 budget cut 4->2 cause=run-queue rq=15.77 cut=8.24 ceiling=4
+2026-12-05T17:49:13-05:00 budget cut 2->1 cause=run-queue rq=15.77 cut=8.24 ceiling=4
+2026-12-05T17:51:15-05:00 governor daemon: machine was away 1m52s; frozen run queue 1.95, correcting until it decays
+2026-12-05T17:51:15-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T17:53:08-05:00 governor daemon: machine was away 1m45s; frozen run queue 1.80, correcting until it decays
+2026-12-05T17:59:54-05:00 governor daemon: machine was away 4m26s; frozen run queue 0.46, correcting until it decays
+2026-12-05T18:04:05-05:00 governor daemon: machine was away 2m52s; frozen run queue 0.54, correcting until it decays
+2026-12-05T18:04:07-05:00 budget cut 4->2 cause=run-queue rq=21.41 cut=8.24 ceiling=4
+2026-12-05T18:04:08-05:00 budget cut 2->1 cause=run-queue rq=21.41 cut=8.24 ceiling=4
+2026-12-05T18:21:19-05:00 governor daemon: machine was away 17m1s; frozen run queue 1.91, correcting until it decays
+2026-12-05T18:21:19-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T18:37:42-05:00 governor daemon: machine was away 16m16s; frozen run queue 1.96, correcting until it decays
+2026-12-05T18:37:45-05:00 budget cut 4->2 cause=run-queue rq=16.15 cut=8.24 ceiling=4
+2026-12-05T18:37:46-05:00 budget cut 2->1 cause=run-queue rq=16.15 cut=8.24 ceiling=4
+2026-12-05T18:39:46-05:00 governor daemon: machine was away 2m0s; frozen run queue 3.09, correcting until it decays
+2026-12-05T18:39:46-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T18:54:54-05:00 governor daemon: machine was away 15m0s; frozen run queue 2.91, correcting until it decays
+2026-12-05T18:54:54-05:00 budget cut 4->2 cause=run-queue rq=14.14 cut=8.24 ceiling=4
+2026-12-05T18:54:55-05:00 budget cut 2->1 cause=run-queue rq=14.14 cut=8.24 ceiling=4
+2026-12-05T18:55:50-05:00 governor daemon: machine was away 33s; frozen run queue 3.29, correcting until it decays
+2026-12-05T18:55:50-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T18:57:51-05:00 governor daemon: machine was away 1m44s; frozen run queue 2.69, correcting until it decays
+2026-12-05T18:57:52-05:00 budget cut 4->2 cause=run-queue rq=12.26 cut=8.24 ceiling=4
+2026-12-05T18:57:53-05:00 budget cut 2->1 cause=run-queue rq=12.26 cut=8.24 ceiling=4
+2026-12-05T19:00:12-05:00 governor daemon: machine was away 1m21s; frozen run queue 1.95, correcting until it decays
+2026-12-05T19:00:12-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T19:02:14-05:00 governor daemon: machine was away 1m52s; frozen run queue 1.76, correcting until it decays
+2026-12-05T19:04:34-05:00 governor daemon: machine was away 2m6s; frozen run queue 1.77, correcting until it decays
+2026-12-05T19:04:34-05:00 budget cut 4->2 cause=run-queue rq=26.29 cut=8.24 ceiling=4
+2026-12-05T19:04:35-05:00 budget cut 2->1 cause=run-queue rq=26.29 cut=8.24 ceiling=4
+2026-12-05T19:06:44-05:00 governor daemon: machine was away 1m54s; frozen run queue 11.75, correcting until it decays
+2026-12-05T19:06:44-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T19:06:48-05:00 budget cut 4->2 cause=run-queue rq=52.94 cut=8.24 ceiling=4
+2026-12-05T19:06:49-05:00 budget cut 2->1 cause=run-queue rq=52.94 cut=8.24 ceiling=4
+2026-12-05T19:12:49-05:00 governor daemon: machine was away 5m57s; frozen run queue 15.04, correcting until it decays
+2026-12-05T19:12:49-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T19:12:50-05:00 budget cut 4->2 cause=run-queue rq=100.76 cut=8.24 ceiling=4
+2026-12-05T19:12:51-05:00 budget cut 2->1 cause=run-queue rq=100.76 cut=8.24 ceiling=4
+2026-12-05T19:14:54-05:00 governor daemon: machine was away 1m42s; frozen run queue 17.77, correcting until it decays
+2026-12-05T19:14:54-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T19:14:57-05:00 budget cut 4->2 cause=run-queue rq=44.79 cut=8.24 ceiling=4
+2026-12-05T19:14:58-05:00 budget cut 2->1 cause=run-queue rq=44.79 cut=8.24 ceiling=4
+2026-12-05T19:21:22-05:00 governor daemon: machine was away 6m17s; frozen run queue 21.79, correcting until it decays
+2026-12-05T19:21:22-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T19:21:24-05:00 budget cut 4->2 cause=run-queue rq=67.95 cut=8.24 ceiling=4
+2026-12-05T19:21:25-05:00 budget cut 2->1 cause=run-queue rq=67.95 cut=8.24 ceiling=4
+2026-12-05T19:23:31-05:00 governor daemon: machine was away 2m1s; frozen run queue 26.46, correcting until it decays
+2026-12-05T19:23:31-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T19:23:35-05:00 budget cut 4->2 cause=run-queue rq=37.64 cut=8.24 ceiling=4
+2026-12-05T19:23:36-05:00 budget cut 2->1 cause=run-queue rq=37.64 cut=8.24 ceiling=4
+2026-12-05T19:29:36-05:00 governor daemon: machine was away 5m51s; frozen run queue 25.18, correcting until it decays
+2026-12-05T19:29:36-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T19:30:59-05:00 budget cut 4->2 cause=run-queue rq=8.78 cut=8.24 ceiling=4
+2026-12-05T19:31:00-05:00 budget cut 2->1 cause=run-queue rq=8.78 cut=8.24 ceiling=4
+2026-12-05T19:32:59-05:00 governor daemon: machine was away 38s; frozen run queue 10.82, correcting until it decays
+2026-12-05T19:32:59-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T19:33:03-05:00 budget cut 4->2 cause=run-queue rq=12.75 cut=8.24 ceiling=4
+2026-12-05T19:33:04-05:00 budget cut 2->1 cause=run-queue rq=12.75 cut=8.24 ceiling=4
+2026-12-05T19:37:17-05:00 governor daemon: machine was away 3m36s; frozen run queue 7.08, correcting until it decays
+2026-12-05T19:37:17-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T19:37:56-05:00 budget cut 4->2 cause=run-queue rq=9.89 cut=8.24 ceiling=4
+2026-12-05T19:37:57-05:00 budget cut 2->1 cause=run-queue rq=9.89 cut=8.24 ceiling=4
+2026-12-05T19:40:46-05:00 governor daemon: machine was away 1m18s; frozen run queue 12.31, correcting until it decays
+2026-12-05T19:40:46-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T19:40:47-05:00 budget cut 4->2 cause=run-queue rq=8.62 cut=8.24 ceiling=4
+2026-12-05T19:40:48-05:00 budget cut 2->1 cause=run-queue rq=8.62 cut=8.24 ceiling=4
+2026-12-05T19:50:01-05:00 governor daemon: machine was away 9m3s; frozen run queue 10.63, correcting until it decays
+2026-12-05T19:50:01-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T19:50:05-05:00 budget cut 4->2 cause=run-queue rq=10.50 cut=8.24 ceiling=4
+2026-12-05T19:50:06-05:00 budget cut 2->1 cause=run-queue rq=10.50 cut=8.24 ceiling=4
+2026-12-05T20:07:01-05:00 governor daemon: machine was away 16m15s; frozen run queue 10.51, correcting until it decays
+2026-12-05T20:07:01-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-05T20:07:04-05:00 budget cut 4->2 cause=run-queue rq=8.87 cut=8.24 ceiling=4
+2026-12-05T20:07:05-05:00 budget cut 2->1 cause=run-queue rq=8.87 cut=8.24 ceiling=4
+2026-12-05T20:11:41-05:00 budget restore 1->4 cause=idle rq=2.12 climb=7.74 ceiling=4
+2026-12-05T20:55:11-05:00 governor daemon: machine was away 32s; frozen run queue 0.20, correcting until it decays
+2026-12-05T20:58:18-05:00 governor daemon: machine was away 1m3s; frozen run queue 0.28, correcting until it decays
+2026-12-05T21:01:24-05:00 governor daemon: machine was away 2m15s; frozen run queue 0.65, correcting until it decays
+2026-12-05T23:17:38-05:00 governor daemon: machine was away 6m13s; frozen run queue 0.30, correcting until it decays
+2026-12-06T01:46:17-05:00 budget cut 4->2 cause=clock p_frac=0.779 cut=0.78 ceiling=4
+2026-12-06T01:46:18-05:00 budget cut 2->1 cause=clock p_frac=0.779 cut=0.78 ceiling=4
+2026-12-06T01:59:28-05:00 budget climb 1->2 cause=climb rq=0.71 climb=7.74 ceiling=4
+2026-12-06T01:59:29-05:00 budget climb 2->3 cause=climb rq=0.71 climb=7.74 ceiling=4
+2026-12-06T01:59:30-05:00 budget climb 3->4 cause=climb rq=0.71 climb=7.74 ceiling=4
+2026-12-06T02:00:42-05:00 budget cut 4->2 cause=clock p_frac=0.779 cut=0.78 ceiling=4
+2026-12-06T02:00:43-05:00 budget cut 2->1 cause=clock p_frac=0.779 cut=0.78 ceiling=4
+2026-12-06T11:44:53-05:00 governor daemon: machine was away 1m41s; frozen run queue 4.82, correcting until it decays
+2026-12-06T11:44:53-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-06T11:44:53-05:00 budget cut 4->2 cause=run-queue rq=25.91 cut=8.24 ceiling=4
+2026-12-06T11:44:54-05:00 budget cut 2->1 cause=run-queue rq=25.91 cut=8.24 ceiling=4
+2026-12-06T11:45:51-05:00 governor daemon: machine was away 50s; frozen run queue 6.58, correcting until it decays
+2026-12-06T11:45:51-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-06T11:45:53-05:00 budget cut 4->2 cause=run-queue rq=31.54 cut=8.24 ceiling=4
+2026-12-06T11:45:54-05:00 budget cut 2->1 cause=run-queue rq=31.54 cut=8.24 ceiling=4
+2026-12-06T12:01:47-05:00 governor daemon: machine was away 15m48s; frozen run queue 8.03, correcting until it decays
+2026-12-06T12:01:47-05:00 budget restore 1->4 cause=wake ceiling=4
+2026-12-06T12:17:31-05:00 governor daemon: machine was away 15m39s; frozen run queue 7.52, correcting until it decays
+2026-12-06T12:35:16-05:00 governor daemon: machine was away 17m39s; frozen run queue 7.08, correcting until it decays
+2026-12-06T12:50:52-05:00 governor daemon: machine was away 15m31s; frozen run queue 6.73, correcting until it decays
+2026-12-06T12:54:22-05:00 governor daemon: machine was away 3m25s; frozen run queue 6.37, correcting until it decays
