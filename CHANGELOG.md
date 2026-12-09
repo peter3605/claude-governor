@@ -60,6 +60,43 @@ releases keep the two-step sentence, which is what those releases needed.
 Releases are fixed by a new patch version and never by moving a tag. [0.1.1](#011---2026-10-29)
 is the first example.
 
+## [0.1.16] - 2026-12-09
+
+Protocol and config schema are unchanged (`protocol 1`, `config schema 1`), and no hook is
+added to or removed from what `governor install` writes. Upgrading takes the usual step only:
+rerun the install one-liner, or `brew upgrade governor`. Open Claude Code sessions do not need
+restarting.
+
+### Changed
+
+- **`governor install` ends on a short summary.** It prints the installed version, which open
+  sessions to restart, `governor doctor` to check it, and `governor uninstall` to remove it.
+  Warnings and failing checks are still printed in full, with their fix. `--verbose` prints
+  everything install printed before: every path it touched, the calibration report and the
+  doctor report. With the one-liner, use `| sh -s -- --verbose`.
+  ([#148](https://github.com/peter3605/claude-governor/pull/148))
+
+### Fixed
+
+- **A session that runs one subagent at a time is no longer refused for capacity.** An agent
+  spawn from a session that holds no agent lease is admitted even when another session's
+  build has taken the machine over budget. A second agent running at the same time still
+  faces the full rule. Before refusing, the daemon now reclaims slots held by sessions and
+  agents that have ended. A refusal now names who holds each slot, for example
+  `Held by: session 95b77d36's heavy build, background task bqwtuuk6o, 8m38s`.
+  ([#149](https://github.com/peter3605/claude-governor/pull/149))
+- **A gate is no longer kept waiting while the daemon checks which processes are alive.** Every
+  2 seconds the daemon checks whether each session and agent is still running. It used to hold
+  the lease table locked for the whole check, so on a saturated machine a spawn could wait
+  seconds for its answer. The check now runs with the table unlocked.
+  ([#153](https://github.com/peter3605/claude-governor/pull/153))
+- **`~/.claude/governor/rate_limits.json` no longer goes backwards.** An idle session could
+  overwrite the file with an older, lower usage figure for the same window. The status line now
+  merges with what the file already holds: within one window the higher usage stays, and a reset
+  replaces it. A window the latest capture lacks is kept until its reset time has passed.
+  ([#145](https://github.com/peter3605/claude-governor/pull/145),
+  [#146](https://github.com/peter3605/claude-governor/pull/146))
+
 ## [0.1.15] - 2026-12-05
 
 Protocol and config schema are unchanged (`protocol 1`, `config schema 1`), and no hook is
