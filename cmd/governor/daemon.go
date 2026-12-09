@@ -665,14 +665,22 @@ type daemon struct {
 	// actually been seen to catch, per Claude Code version. Written off the acquire path,
 	// read by doctor through the status reply. Never consulted for a decision.
 	surface *surfaceLedger
-	// machineMu guards the cached answer below.
-	machineMu   timing.Mutex
-	machineAt   time.Time
-	machineSeen []signals.LiveSession
-	machineErr  error
-	machineHook time.Time
-	machineHist []hookEpoch
-	machineHOK  bool
+	// machine is the last reading of this host's sessions and hooks (GOV-B83). A status
+	// reply loads it and takes no lock; refreshMachine is its only writer. Nil until the first
+	// refresh, which runDaemon makes before it serves anything.
+	machine atomic.Pointer[machineSnap]
+	// machineRefreshing is set while a background refresh is in flight, so that however many
+	// requests find the snapshot stale, one refresh runs.
+	machineRefreshing atomic.Bool
+	// machineMu serialises refreshes: the background one and any a caller makes directly.
+	// No request path takes it.
+	machineMu timing.Mutex
+	// machineRefreshes counts completed refreshes, for the tests that hold the idle daemon to
+	// doing nothing.
+	machineRefreshes atomic.Int64
+	// machineTTLOverride, when non-zero, replaces machineTTL. Tests only: a test that waited
+	// out real seconds to watch staleness would be the slowest in the package.
+	machineTTLOverride time.Duration
 
 	// overrides are the manual pins of design.md section 9.1 (GOV-B01): a pinned budget and
 	// a pause, each expiring on its own. Read on the budget path through liveBudget and
@@ -751,36 +759,81 @@ type daemon struct {
 // second ago is covered by classify's grace window anyway.
 const machineTTL = time.Second
 
-// observe returns this host's live sessions and hook install time, at most once per
-// machineTTL. The error is cached with the answer: a host with no registry must not pay a
-// failed directory read on every status call either.
-func (d *daemon) observe() (live []signals.LiveSession, hooksAt time.Time, err error) {
-	d.machineMu.Lock()
-	defer d.machineMu.Unlock()
-	if !d.machineAt.IsZero() && time.Since(d.machineAt) < machineTTL {
-		return d.machineSeen, d.machineHook, d.machineErr
-	}
-	d.machineSeen, d.machineErr = d.liveSessions()
-	d.machineHook = d.hooksInstalledAt()
-	d.machineHist, d.machineHOK = d.hookHistory()
-	d.machineAt = time.Now()
-	return d.machineSeen, d.machineHook, d.machineErr
+// machineSnap is one reading of this host: its live sessions, when the gate's hooks file was
+// written, and install's history of that file. It is never modified once published, which is
+// what lets a reader take it without a lock. The error is kept with the answer: a host with
+// no registry must not pay a failed directory read on every status call either.
+type machineSnap struct {
+	at      time.Time
+	live    []signals.LiveSession
+	err     error
+	hooksAt time.Time
+	hist    []hookEpoch
+	histOK  bool
 }
 
-// observedHookHistory is the hooks history as of the last observe(), which every caller of
-// this has just made.
-func (d *daemon) observedHookHistory() ([]hookEpoch, bool) {
+// errNotObserved is the answer before the first refresh has landed: unknown, never empty.
+var errNotObserved = errors.New("this machine has not been read yet")
+
+func (d *daemon) machineTTL() time.Duration {
+	if d.machineTTLOverride > 0 {
+		return d.machineTTLOverride
+	}
+	return machineTTL
+}
+
+// observe returns the last reading of this host, and never reads the host itself.
+//
+// STALE-WHILE-REVALIDATE (GOV-B83). The reading used to be refreshed inline under a mutex by
+// whichever status call found it older than machineTTL, and since status arrives about as
+// often as the TTL expires, most replies paid for a registry walk: GOV-B67 measured a
+// worst-window p99 of 267 ms, all of it in dispatch. Now a stale reading is returned as it
+// is and starts one refresh in the background, so the next caller sees the new one.
+//
+// ON DEMAND ONLY. Nothing refreshes on a timer: a daemon nobody asks stays idle, which on a
+// laptop doing nothing is the point.
+func (d *daemon) observe() *machineSnap {
+	snap := d.machine.Load()
+	if snap == nil || time.Since(snap.at) >= d.machineTTL() {
+		d.refreshMachineAsync()
+	}
+	if snap == nil {
+		return &machineSnap{err: errNotObserved}
+	}
+	return snap
+}
+
+// refreshMachineAsync starts a refresh unless one is already running.
+func (d *daemon) refreshMachineAsync() {
+	if !d.machineRefreshing.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer d.machineRefreshing.Store(false)
+		d.refreshMachine()
+	}()
+}
+
+// refreshMachine reads this host and publishes the reading. It blocks for as long as the
+// registry takes, so nothing on a request path may call it: runDaemon calls it once before
+// serving, and refreshMachineAsync calls it off the path.
+func (d *daemon) refreshMachine() {
 	d.machineMu.Lock()
 	defer d.machineMu.Unlock()
-	return d.machineHist, d.machineHOK
+	snap := &machineSnap{}
+	snap.live, snap.err = d.liveSessions()
+	snap.hooksAt = d.hooksInstalledAt()
+	snap.hist, snap.histOK = d.hookHistory()
+	snap.at = time.Now()
+	d.machine.Store(snap)
+	d.machineRefreshes.Add(1)
 }
 
 // noteSpawnSurface records that the matcher caught tool on the Claude Code version this
 // session is running (GOV-30). It is the only writer of the ledger.
 //
-// OFF THE HOT PATH, TWICE OVER. The version lookup goes through observe(), which caches for a
-// second and takes a mutex, and the disk write is an fsync-less rename — neither belongs in
-// front of a spawn Claude Code is blocked on. So the whole thing runs on its own goroutine
+// OFF THE HOT PATH. The version lookup reads observe()'s snapshot, and the disk write is an
+// fsync-less rename — neither belongs in front of a spawn Claude Code is blocked on. So the whole thing runs on its own goroutine
 // and the caller returns immediately. Nothing waits for it, nothing fails if it loses: the
 // worst case is a sighting not recorded, which reads as "not confirmed" and is corrected by
 // the next spawn.
@@ -794,8 +847,8 @@ func (d *daemon) noteSpawnSurface(session, tool string) {
 	}
 	go func() {
 		version := ""
-		if live, _, err := d.observe(); err == nil {
-			for _, s := range live {
+		if m := d.observe(); m.err == nil {
+			for _, s := range m.live {
 				if s.ID == session {
 					version = s.Version
 					break
@@ -930,6 +983,9 @@ func runDaemon(args []string, stdout, stderr io.Writer) int {
 	}
 	// The one place the daemon is allowed to look at the real machine.
 	d.observeThisMachine()
+	// Read it once before serving, so the first status reply has an answer rather than
+	// "unknown". Once, not on a timer: after this only a request starts a refresh.
+	d.refreshMachine()
 	// And the one place its spawn-surface ledger is given a file. Derived from the endpoint
 	// rather than from transport.StateDir for the reason daemonPIDPath is: a daemon started
 	// with --endpoint elsewhere must not write over the ledger of the one serving the
@@ -2251,7 +2307,8 @@ func (d *daemon) status(req request) statusReply {
 	// an accusation that it is broken. Taking the registry first makes the race point the
 	// harmless way: a session can only be missing from the registry and present in the table,
 	// which classify already treats as registered.
-	live, hookAt, liveErr := d.observe()
+	machine := d.observe()
+	live, hookAt, liveErr := machine.live, machine.hooksAt, machine.err
 
 	byID := map[string]*sessionStat{}
 	order := make([]string, 0, len(snap.Sessions))
@@ -2298,7 +2355,7 @@ func (d *daemon) status(req request) statusReply {
 	}
 	sort.Slice(sessions, func(i, j int) bool { return sessions[i].Session < sessions[j].Session })
 
-	hist, histOK := d.observedHookHistory()
+	hist, histOK := machine.hist, machine.histOK
 	hooks := ""
 	if !hookAt.IsZero() {
 		hooks = hookAt.UTC().Format(time.RFC3339)
