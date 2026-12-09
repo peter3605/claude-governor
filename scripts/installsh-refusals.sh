@@ -40,7 +40,7 @@ openssl req -x509 -newkey rsa:2048 -sha256 -days 1 -nodes \
 	-keyout "$WORK/key.pem" -out "$WORK/cert.pem" -subj "/CN=localhost" \
 	-addext "subjectAltName=DNS:localhost,IP:127.0.0.1" >/dev/null 2>&1
 
-python3 - "$WORK" 2>/dev/null <<'PY' &
+python3 - "$WORK" 2>"$WORK/server.log" <<'PY' &
 import http.server, functools, ssl, sys, pathlib
 root = pathlib.Path(sys.argv[1])
 handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(root))
@@ -53,7 +53,24 @@ httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
 httpd.serve_forever()
 PY
 SERVER_PID=$!
-for _ in $(seq 1 50); do [ -s "$WORK/port" ] && break; sleep 0.2; done
+# Up to 30 s, not 10: v0.1.19's clean-macos (run 48423574403) ran this on a heavily loaded runner
+# straight after the clean install, and the server had not written its port after 10 s. Its
+# stderr went to /dev/null then, so why is unknown; it now goes to server.log, which is printed
+# if the server dies or never comes up, so a recurrence names its own cause.
+for _ in $(seq 1 150); do
+	[ -s "$WORK/port" ] && break
+	kill -0 "$SERVER_PID" 2>/dev/null || break
+	sleep 0.2
+done
+if [ ! -s "$WORK/port" ]; then
+	if kill -0 "$SERVER_PID" 2>/dev/null; then
+		echo "FAIL: the local TLS server did not report a port within 30 s. Its log:" >&2
+	else
+		echo "FAIL: the local TLS server exited before reporting a port. Its log:" >&2
+	fi
+	cat "$WORK/server.log" >&2 || true
+	exit 1
+fi
 port=$(cat "$WORK/port")
 
 status=0

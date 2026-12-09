@@ -52,7 +52,7 @@ openssl req -x509 -newkey rsa:2048 -sha256 -days 1 -nodes \
 	-keyout "$WORK/key.pem" -out "$WORK/cert.pem" -subj "/CN=localhost" \
 	-addext "subjectAltName=DNS:localhost,IP:127.0.0.1" >/dev/null 2>&1
 
-python3 - "$WORK" 2>/dev/null <<'PY' &
+python3 - "$WORK" 2>"$WORK/server.log" <<'PY' &
 import http.server, functools, ssl, sys, pathlib
 root = pathlib.Path(sys.argv[1])
 handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(root))
@@ -65,8 +65,17 @@ httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
 httpd.serve_forever()
 PY
 SERVER_PID=$!
-for _ in $(seq 1 50); do [ -s "$WORK/port" ] && break; sleep 0.2; done
-[ -s "$WORK/port" ] || fail "the local release server did not start."
+# 30 s and a log, for the reason installsh-refusals.sh gives: on a loaded runner 10 s was not
+# always enough, and a server that fails silently leaves nothing to diagnose.
+for _ in $(seq 1 150); do
+	[ -s "$WORK/port" ] && break
+	kill -0 "$SERVER_PID" 2>/dev/null || break
+	sleep 0.2
+done
+if [ ! -s "$WORK/port" ]; then
+	cat "$WORK/server.log" >&2 || true
+	fail "the local release server did not start (its log is above)."
+fi
 port=$(cat "$WORK/port")
 
 echo "--- serving the draft's assets for $TAG at https://127.0.0.1:$port/releases"
