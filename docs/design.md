@@ -1706,7 +1706,7 @@ a posture. It is the measured behaviour.
 | command succeeds | `PostToolUse` | its real runtime |
 | non-zero exit the harness interprets (`grep`, no match) | `PostToolUse` | its real runtime |
 | **command errors** — non-zero exit, failed compile, missing binary | `PostToolUseFailure` (GOV-49; hook-surface.md §25) | its real runtime |
-| **permission refused** — the call needed approval and did not get it | **the reaper, at TTL** — `PreToolUse` fired and took the lease, then neither post event did, headless (§25) or declined by hand (hook-surface.md §32) | the full TTL |
+| **permission refused** — the call needed approval and did not get it | **the reaper, at TTL** — `PreToolUse` fired and took the lease, then neither post event did: headless (§25), declined by hand (hook-surface.md §32), or denied by the auto-mode classifier (hook-surface.md §32.6). Accepted, not fixed (GOV-B91, below) | the full TTL |
 | **`run_in_background: true`** or **`timeout` exceeded**, on the main thread | the `<task-notification>` on `UserPromptSubmit` (GOV-B41; hook-surface.md §26), or the reaper's task-file check, whichever is first | its real runtime, plus at most one foreground tool call or one 2 s reaper tick |
 | the same, in a **subagent** | the reaper's task-file check, or `SubagentStop`, which kills the task (GOV-B41) | its real runtime, plus at most one 2 s reaper tick |
 | the same, task output file **not found** (e.g. `CLAUDE_CODE_TMPDIR` set) | notification or `SubagentStop` if one comes; otherwise **the reaper, at TTL** | up to the full TTL |
@@ -1720,6 +1720,22 @@ release. Until GOV-B41 the backgrounded build was the next one, and §5.6c is th
 remains at the TTL is the permission-refused call, which leaks, and a backgrounded build whose
 task file cannot be found. A backgrounded build that outlives the TTL with its file found is
 held to its end since GOV-B43, up to a 2 h ceiling.
+
+**The permission-refused leak is accepted, measured (GOV-B91).** Of the 86 build leases
+`daemon.log` released `by=reaper:expired` from 2026-11-15 to 12-10, the session transcripts put
+9 down to a refusal: 8 auto-mode classifier denials and 1 human decline (hook-surface.md
+§32.6). The other 77 are foreground builds that ran past 300 s (41), backgrounded builds (16), builds
+Claude Code moved to the background at 180 s on 11-15 and 11-16, before GOV-B41 released them
+(9), Bash's own timeout (2), and calls that could not be matched with confidence (9).
+That is 0.35 leaked leases a day. Seven of the nine cost nobody anything. In the other two the
+leaked 1.00 held the budget over its limit while other spawns asked: about 52 s of parking across
+two sessions, and one denial, in 25 days. The fix on offer was to read the transcript on the next `UserPromptSubmit` for a
+rejected `tool_result` and release by its `tool_use_id`. That would put a file read on every
+prompt in a hook Claude Code blocks on, and it would arrive late: a classifier denial does not
+end the turn, and both costly waits were later in that same turn, before any prompt existed.
+Catching them in time would mean reading the transcript on the gate's own hot path. Neither
+trade is worth it at this cost. Reopen if the rate grows or a hook event that fires on the
+denial itself is measured (§10.3).
 
 **The TTL is therefore a control constant, not a safety margin, and it is set from
 measurement.** Over the corpus `tools/bashcorpus` collects — 20,614 `Bash` calls from 498
@@ -3556,9 +3572,11 @@ Named so they are not mistaken for settled:
 (`hook-surface.md` §32): a user **declining the permission prompt interactively** behaves like
 the headless refusal of §25. The gate's `PreToolUse` grants the build lease, the decline raises
 no `PostToolUse`, no `PostToolUseFailure` and no `Stop`, and the reaper collects the lease at
-the TTL (`held=5m0.998s by=reaper:expired`). §6's permission-refused row covers both. Still
-open: whether "No, and tell Claude what to do differently", Esc, or an auto-mode classifier
-denial differs from the decline measured.
+the TTL (`held=5m0.998s by=reaper:expired`). §6's permission-refused row covers both. An
+**auto-mode classifier denial** does the same, measured afterwards from eight on 2.1.325 to
+2.1.337 (`hook-surface.md` §32.6). The leak is accepted rather than fixed (GOV-B91, §6). Still
+open: whether "No, and tell Claude what to do differently" or Esc differs from the decline
+measured, and whether any hook event fires on the denial itself.
 
 **No longer on this list, measured 2026-11-29 on 2.1.331 (interactive) and 2.1.332 (headless
 `--resume`) for GOV-B66** (`hook-surface.md` §30): a background task's output file after
