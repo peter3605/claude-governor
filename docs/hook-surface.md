@@ -2559,7 +2559,7 @@ Verbatim apart from the scratch paths, which are shortened to `…/work`.
 
 ### 25.5 Still unmeasured
 
-- An interactive permission decline (assumed to behave like consequence 3).
+- ~~An interactive permission decline.~~ Measured in §32 (GOV-B90): it behaves like consequence 3.
 - `is_interrupt: true`: is an interrupted command killed, and so safe to release?
 - Linux.
 
@@ -3454,3 +3454,86 @@ removes this route. `doctor` reads the git copy's `hooks.json` in place of the s
   making way. Each half is tested (`TestTheShimDownloadsVerifiesAndHandsOver`,
   `TestTheDaemonLeavesWithItsBinary`), but the sequence has not run end to end.
 - **Why one session's MCP server failed with the binary present** (§31.6).
+
+## 32. A permission prompt declined by hand: the build lease leaks to the TTL (GOV-B90)
+
+§25 measured a `Bash` call refused permission **headlessly**: `PreToolUse` and
+`PermissionRequest` fired, then neither post event, so its lease was held to the TTL. design.md
+§10.3 assumed an **interactive** decline behaves the same. **It does.** A person declining the
+prompt in the TUI raises no `PostToolUse`, no `PostToolUseFailure` and no `Stop`, and the build
+lease that `PreToolUse` granted is collected by the reaper at the TTL, 5 min after the grant.
+
+### 32.0 Provenance
+
+Claude Code **2.1.345**, 2026-12-10, macOS (Darwin 25.4.0), arm64, governor 0.1.18 as
+installed by brew. One interactive session (`claude --permission-mode default`) in this
+repository, under the real HOME with the real plugin and trace hooks. Peter at the keyboard. No
+capture hook was added: the evidence is the daemon's own log, the trace the installed
+`governor trace` hooks write to `samples.jsonl`, and the session's transcript. Session
+`ad0e9d80-c715-4d5f-aafc-dab2947815c7`.
+
+### 32.1 Method
+
+1. `tail -f ~/.claude/governor/daemon.log | grep --line-buffered "kind=build"` in one terminal.
+2. In a second, the probe session, prompted: *"Run go build ./... with the Bash tool. Nothing
+   else."* `go build` is a gated command (class `medium`), and no `allow` rule in user or
+   project settings covers `go`, so default mode raises the prompt.
+3. Peter declined the prompt, sent nothing further, and watched `governor status` for 5 min.
+
+The TUI showed `Did not run 1 call` / `$ go build ./...` / `Interrupted · What should Claude do
+instead?`.
+
+### 32.2 The record, in order
+
+| UTC | Source | What |
+|---|---|---|
+| 23:04:15.686, .997 | transcript `hook_success` | `SessionStart` (both registrations: `governor session start`, `governor trace ensure`) |
+| 23:04:25.339 | transcript | the prompt |
+| 23:04:27.180 | transcript | `tool_use` `toolu_01LW4XEAoePYroYsvYbRHQuE`, `Bash`, `go build ./...` |
+| 23:04:27.211 | `samples.jsonl`, `kind: build` | **`PreToolUse`**: the gate classified `go build`, `class: medium`, `weight: 1`, `outcome: granted` |
+| 23:04:39.457 | transcript | `tool_result`, `is_error: true`, *"The user doesn't want to proceed with this tool use. The tool use was rejected…"*; `toolUseResult: "User rejected tool use"` |
+| — | — | nothing for 4 min 49 s |
+| 23:09:28 | `daemon.log` | `budget release session=ad0e9d80-… kind=build class=medium weight=1.00 held=5m0.998s by=reaper:expired` |
+
+The trace line, verbatim:
+
+```json
+{"ts":"2026-12-10T23:04:27.211319Z","kind":"build","v":5,"build":{"session_id":"ad0e9d80-c715-4d5f-aafc-dab2947815c7","shapes":["go build"],"class":"medium","weight":1,"outcome":"granted","cwd":"/Users/peterho/Repos/claude-governor"}}
+```
+
+### 32.3 What did not fire, and how that is known
+
+- **`PostToolUse` and `PostToolUseFailure`.** Both run `governor finish`, which releases a build
+  lease on either, logging `by=PostToolUse` or `by=PostToolUseFailure` (1,258 and 42 such lines
+  in this `daemon.log`). The daemon was up throughout and logged no such release for this
+  session; the only release is the reaper's.
+- **`Stop`.** `governor trace agent` is registered on `Stop` in user settings with no matcher and
+  records every main-thread `Stop` on this machine (103 in the current `samples.jsonl`). It
+  recorded none for this session. The rejection ends the turn without a `Stop`.
+- **`UserPromptSubmit`, `SessionEnd`.** No prompt was sent and the session stayed open, so neither
+  could fire; the daemon logged no `session … ended` for it.
+- **`PermissionRequest`** is registered by neither the plugin nor the trace hooks, so whether it
+  fired here is not observed. §25 saw it fire on a headless refusal. Nothing the governor does
+  depends on it.
+
+### 32.4 Consequences
+
+1. **The lease is held for the full TTL**: one slot of weight 1.00, for 300 s from the grant,
+   for a command that never ran. design.md §6's permission-refused row holds for interactive
+   declines as well as headless refusals.
+2. **No event the governor registers marks the decline.** `PreToolUse` fires before the
+   permission decision, and nothing fires after it until the person's next prompt. A fix
+   cannot be a new release on an existing post event; it needs either a later signal (the next
+   `UserPromptSubmit`, the transcript's `User rejected tool use` result) or an event this
+   Claude Code version may offer and §10 has not measured.
+3. **How often it costs.** `daemon.log` from 2026-11-15 to 12-10 holds 86 build leases released
+   `by=reaper:expired`, out of 1,429 build releases. That is an upper bound on declines,
+   since a foreground build that runs past 300 s also ends there. Since 2026-11-29 it has been 0 to
+   5 a day. At that rate the leak costs a few slot-minutes a day, at most.
+
+### 32.5 Still unmeasured
+
+- Whether "No, and tell Claude what to do differently", or pressing Esc at the prompt, differs
+  from the decline recorded here. Both render the same `Interrupted` line; only one was measured.
+- Whether an auto-mode classifier denial, as opposed to a human decline, raises a post event.
+- Linux.
