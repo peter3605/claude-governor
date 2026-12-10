@@ -1,0 +1,127 @@
+name: ci-gate
+
+# One check, named exactly `ci-gate`, that is the verdict on a pull request:
+# green only when every other workflow that ran for the PR's head commit
+# concluded success (or skipped / neutral). /lc:done merges on this name, and it
+# is the one check branch protection would require the day it is turned on.
+#
+# Launch Control kit (plugins/lc/kits/ci-gate). Copy this file unchanged into
+# .github/workflows/ci-gate.yml; the kit's README says why each choice is here.
+#
+# It counts runs from `pull_request` and from `push`: a repo whose CI runs on
+# push alone still lands those runs on the PR's head commit.
+#
+# Why its own workflow and not a job inside the repo's CI with `needs:`:
+#  - `needs:` cannot reach a job in another workflow, and most repos split CI
+#    across several.
+#  - `paths` / `paths-ignore` filter the WORKFLOW, not the job. A PR touching
+#    only ignored paths creates no run of that workflow, so a gate job inside it
+#    would be ABSENT from the PR, not green - and an absent required check
+#    leaves the PR pending forever. This workflow has no path filter, so it
+#    always reports; a workflow the diff was filtered out of simply has no run
+#    to wait for.
+on:
+  pull_request:
+
+permissions:
+  actions: read
+
+# A new push supersedes the gate waiting on the commit it replaced.
+concurrency:
+  group: ci-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  ci-gate:
+    name: ci-gate
+    runs-on: ubuntu-latest
+    # The longest other workflow, plus margin. A gate that times out is a fail.
+    timeout-minutes: 60
+    steps:
+      - name: Wait for every other workflow on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, time, urllib.error, urllib.request
+
+          GRACE = 15  # seconds for every workflow's run to be created
+          POLL = 20   # seconds between looks; the runner idles in between
+          OK = {"success", "skipped", "neutral"}
+          EVENTS = {"pull_request", "push"}
+
+
+          def verdict(runs, own_workflow_id):
+              """('pass' | 'fail' | 'wait', report lines) for one commit's runs.
+
+              The newest run of each workflow, per event, is the one that counts:
+              a reopened PR, or a re-push of the same commit, leaves older runs
+              behind. Per event, so a failed push run is not hidden by a newer
+              pull_request run of the same workflow.
+              """
+              latest = {}
+              for run in runs:
+                  if run["workflow_id"] == own_workflow_id or run["event"] not in EVENTS:
+                      continue
+                  key = (run["workflow_id"], run["event"])
+                  if key not in latest or run["run_number"] > latest[key]["run_number"]:
+                      latest[key] = run
+              counted = sorted(latest.values(), key=lambda r: (r["name"], r["event"]))
+              lines = []
+              for run in counted:
+                  done = run["status"] == "completed"
+                  lines.append("%-28s %-12s %-12s %s" % (
+                      run["name"], run["event"], run["conclusion"] if done else run["status"],
+                      run["html_url"]))
+              if any(r["status"] == "completed" and r["conclusion"] not in OK for r in counted):
+                  return "fail", lines
+              if any(r["status"] != "completed" for r in counted):
+                  return "wait", lines
+              return "pass", lines
+
+
+          def get(path):
+              url = "%s/repos/%s/%s" % (
+                  os.environ["GITHUB_API_URL"], os.environ["GITHUB_REPOSITORY"], path)
+              req = urllib.request.Request(url, headers={
+                  "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                  "Accept": "application/vnd.github+json"})
+              for attempt in range(4):
+                  try:
+                      with urllib.request.urlopen(req, timeout=30) as resp:
+                          return json.load(resp)
+                  except (urllib.error.URLError, TimeoutError) as err:
+                      if attempt == 3:
+                          raise
+                      print("ci-gate: API error, retrying: %s" % err, flush=True)
+                      time.sleep(5 * (attempt + 1))
+
+
+          def main():
+              own = get("actions/runs/" + os.environ["GITHUB_RUN_ID"])["workflow_id"]
+              query = "actions/runs?per_page=100&head_sha=" + os.environ["HEAD_SHA"]
+              time.sleep(GRACE)
+              shown = None
+              while True:
+                  state, lines = verdict(get(query)["workflow_runs"], own)
+                  if lines != shown:
+                      print("\n".join(lines) or "(no other workflow has a run for this commit)", flush=True)
+                      print("--", flush=True)
+                      shown = lines
+                  if state != "wait":
+                      break
+                  time.sleep(POLL)
+              if state == "fail":
+                  print("ci-gate: FAIL - a workflow above did not succeed.")
+                  sys.exit(1)
+              if not lines:
+                  print("ci-gate: pass - no other workflow ran on this commit: path filters"
+                        " excluded the diff, or none runs on a pull request or push.")
+              else:
+                  print("ci-gate: pass - %d workflow(s) succeeded." % len(lines))
+
+
+          if __name__ == "__main__":
+              main()
+          PY
