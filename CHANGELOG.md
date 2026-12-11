@@ -60,6 +60,26 @@ releases keep the two-step sentence, which is what those releases needed.
 Releases are fixed by a new patch version and never by moving a tag. [0.1.1](#011---2026-10-29)
 is the first example.
 
+## [0.1.21] - 2026-12-10
+
+Protocol and config schema are unchanged (`protocol 1`, `config schema 1`), and no hook is
+added to or removed from what `governor install` writes. Upgrading takes the usual step only:
+rerun the install one-liner, or `brew upgrade governor`. Open Claude Code sessions do not need
+restarting.
+
+### Fixed
+
+- **A build that is refused permission gives its slot back within seconds.** Claude Code asks
+  the governor for a build slot before it asks you for permission. So a `go build` or test run
+  that never ran still held a slot for five minutes: one you declined at the prompt, or one
+  refused by auto mode's classifier, a deny rule or Claude Code's built-in safety check. Other
+  sessions' builds and subagents could wait behind it. The daemon now finds the refusal in the
+  session's transcript and releases the slot within two seconds, logged in `daemon.log` as
+  `by=reaper:refused`. Only a refused call's slot is released this way: a build that runs keeps
+  its slot until it ends. If the daemon cannot find or read the transcript, the slot is held for
+  five minutes as before.
+  ([#169](https://github.com/peter3605/claude-governor/pull/169))
+
 ## [0.1.20] - 2026-12-09
 
 Protocol and config schema are unchanged (`protocol 1`, `config schema 1`), and no hook is
