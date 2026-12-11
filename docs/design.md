@@ -2362,8 +2362,9 @@ result further back than the tail, a text not in the list. Each leaves the lease
 **What it does not cover.** An older gate sends no `caller`, so a subagent's refused build keeps
 the TTL until the gate is upgraded. A refusal whose text this Claude Code version changes is
 not recognised, and keeps the TTL; `TestARefusedBuildIsReleasedByTheReaper` pins the texts.
-Whether a hook event fires on the denial itself is GOV-B92: if one does, it is an exact release
-and replaces this read.
+Whether a hook event fires on the denial itself was GOV-B92, and three do (`hook-surface.md`
+§33): `PermissionDenied` for the classifier, `Interrupt` for a hand decline, `PostToolBatch` for
+the classifier and a deny rule. Releasing on them in place of this read is GOV-B94.
 
 ## 6. Allocation
 
@@ -3610,7 +3611,26 @@ Named so they are not mistaken for settled:
 - A subagent's `meta.json` for a **nested** subagent (`spawnDepth` 2 or more), and for one
   resumed with `SendMessage` (hook-surface.md §27.4). All 370 on this machine are depth 1.
   `Working` reads "not found" as "not working", so the cost of being wrong is today's TTL.
+- Whether `PermissionDenied`, `Interrupt` and `PostToolBatch` fire for a call refused **inside a
+  subagent**, and with which `agent_id` (`hook-surface.md` §33.6). Six of the eight classifier
+  denials of §5.6h were in subagents; every call GOV-B92 measured was the main thread's.
 - Linux: every measurement above is macOS. Re-run the probe on Linux before trusting §10 there.
+
+**No longer on this list, measured 2026-12-11 on 2.1.345 (headless and interactive) for
+GOV-B92** (`hook-surface.md` §33): **whether any hook event fires on a permission denial
+itself, after the decision. One does for every refusal measured, and none of them is one the
+governor registers.** With all 35 event names this version accepts registered (the list taken
+from the binary's own warning for an unknown name), an **auto-mode classifier denial** fires
+`PermissionDenied`, carrying the call's `tool_use_id` and the classifier's `reason`
+(`[Undermining Oversight]`), 53 ms to 3.45 s after `PreToolUse`, then `PostToolBatch` with the
+refusal text as that call's `tool_response`. A **permission prompt declined by hand** fires
+`Interrupt` (`source: "user"`, `reason: "permission_denied"`) and nothing else: no
+`PermissionDenied`, no `PostToolBatch`, no `Stop`. It carries `session_id` and `prompt_id`, not
+the `tool_use_id`; **No** and **Esc** are identical. A **deny rule** fires `PostToolBatch` only.
+None fires `PostToolUse` or `PostToolUseFailure`. `PermissionRequest` still fires before the
+decision and carries no `tool_use_id`. Still open: all of it inside a subagent, the built-in
+safety check's refusal, and "No, and tell Claude what to do differently". GOV-B94 weighs
+releasing the build lease on these events in place of §5.6h's transcript read.
 
 **No longer on this list, measured 2026-12-10 on 2.1.345 (interactive) for GOV-B90**
 (`hook-surface.md` §32): a user **declining the permission prompt interactively** behaves like
@@ -3619,9 +3639,9 @@ no `PostToolUse`, no `PostToolUseFailure` and no `Stop`, and the reaper collects
 the TTL (`held=5m0.998s by=reaper:expired`). §6's permission-refused row covers both. An
 **auto-mode classifier denial** does the same, measured afterwards from eight on 2.1.325 to
 2.1.337 (`hook-surface.md` §32.6). Since GOV-B91 the reaper releases such a lease from the call's
-transcript (§5.6h). Still open: whether "No, and tell Claude what to do differently" or Esc
-differs from the decline measured, and whether any hook event fires on the denial itself
-(GOV-B92), which would be an exact release and would replace the transcript read.
+transcript (§5.6h). Still open: whether "No, and tell Claude what to do differently" differs
+from the decline measured. Esc does not, and an event does fire on the denial itself (GOV-B92,
+below).
 
 **No longer on this list, measured 2026-11-29 on 2.1.331 (interactive) and 2.1.332 (headless
 `--resume`) for GOV-B66** (`hook-surface.md` §30): a background task's output file after
