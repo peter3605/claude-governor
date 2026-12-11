@@ -52,6 +52,7 @@ var commands = []command{
 	{"release", "SubagentStop hook: return a lease to the pool", runRelease},
 	{"finish", "PostToolUse hook: return a build lease when its command completes", runFinish},
 	{"settle", "UserPromptSubmit hook: return build leases whose background task ended", runSettle},
+	{"refused", "PermissionDenied, PostToolBatch and Interrupt hook: return the build lease of a call refused permission", runRefused},
 	{"session", "SessionStart/SessionEnd hook: register or drop a session", runSession},
 	{"status", "print the current budget and its holders", runStatus},
 	{"limit", "pin the budget until it expires or is released", runLimit},

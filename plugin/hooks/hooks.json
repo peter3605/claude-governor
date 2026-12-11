@@ -1,5 +1,35 @@
 {
   "hooks": {
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "command": "B=\"${CLAUDE_PLUGIN_DATA}/bin/governor\"; [ -x \"$B\" ] || exit 0; exec \"$B\" refused",
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "PermissionDenied": [
+      {
+        "hooks": [
+          {
+            "command": "B=\"${CLAUDE_PLUGIN_DATA}/bin/governor\"; [ -x \"$B\" ] || exit 0; exec \"$B\" refused",
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "PostToolBatch": [
+      {
+        "hooks": [
+          {
+            "command": "B=\"${CLAUDE_PLUGIN_DATA}/bin/governor\"; [ -x \"$B\" ] || exit 0; exec \"$B\" refused",
+            "type": "command"
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "hooks": [

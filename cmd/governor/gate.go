@@ -149,6 +149,11 @@ type acquireRequest struct {
 	// daemon's reaper reads that subagent's transcript to see the call refused. Additive for
 	// Tool's reason: an older daemon ignores it.
 	Caller string `json:"caller,omitempty"`
+	// PromptID is the payload's prompt_id on a build call (GOV-B94): the lease keeps it, so
+	// the Interrupt a hand-declined permission prompt fires, which names the prompt and no
+	// call, can find the builds of that prompt (design.md section 5.6h). Additive for Tool's
+	// reason: an older daemon ignores it, and the reaper releases from the transcript.
+	PromptID string `json:"prompt_id,omitempty"`
 }
 
 // acquireResponse is the granted and refused replies of design.md section 7, decoded into
@@ -220,6 +225,9 @@ type hookPayload struct {
 	// It is the only depth signal the surface carries — there is no depth field
 	// (docs/hook-surface.md section 2).
 	AgentID string `json:"agent_id"`
+	// PromptID names the user prompt this call was made under (hook-surface.md section 33.3),
+	// the same value the Interrupt that ends that prompt's turn carries. Sent with a build only.
+	PromptID string `json:"prompt_id"`
 	// ToolInput is decoded for two fields only. `to` is what separates a SendMessage that
 	// resumes a subagent from one that messages a teammate or another session
 	// (docs/hook-surface.md section 8.3). `command` is the Bash command text, which is the
@@ -973,6 +981,15 @@ func buildCaller(p hookPayload, in intent) string {
 	return ""
 }
 
+// buildPrompt is the prompt a build call was made under, or "" for any spawn, which has its own
+// release (SubagentStop) and no use for it.
+func buildPrompt(p hookPayload, in intent) string {
+	if in.kind == "build" {
+		return p.PromptID
+	}
+	return ""
+}
+
 // acquireRequestFor builds the wire request from the hook payload and the gate's decision.
 func acquireRequestFor(p hookPayload, in intent, speaks int) acquireRequest {
 	// Depth is sent for a spawn only (design.md section 6.3, GOV-B35). The depth rule exists
@@ -997,6 +1014,7 @@ func acquireRequestFor(p hookPayload, in intent, speaks int) acquireRequest {
 		Depth:     depth,
 		Resume:    resumeTarget(p),
 		Caller:    buildCaller(p, in),
+		PromptID:  buildPrompt(p, in),
 		// What the gate is willing to be held for. The daemon parks the request for at most
 		// this long and answers either way; a gate that cannot perform a wait sends zero,
 		// which is what GOV-07 did and what an older binary still does.

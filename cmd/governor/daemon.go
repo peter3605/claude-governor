@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -160,6 +161,18 @@ type request struct {
 	// which on this connection means the agent being confirmed. Additive for Resume's reason:
 	// an older gate sends none and a subagent's refused build keeps the TTL, as before.
 	Caller string `json:"caller,omitempty"`
+
+	// acquire, refused (GOV-B94, design.md section 5.6h)
+	//
+	// PromptID is the prompt_id a build was asked for under (acquire), kept on its lease, or
+	// the one an Interrupt for a declined permission prompt names (refused): that prompt's
+	// main-thread foreground builds never ran. Refused is the tool_use_ids a PermissionDenied
+	// or a PostToolBatch named; each one's build lease is released while it is still in the
+	// foreground. Both keys were checked against every other message on this connection, and
+	// none of them uses either. Additive: an older gate sends no prompt_id and its leases are
+	// left to the reaper; an older daemon answers `refused` "unknown_op".
+	PromptID string   `json:"prompt_id,omitempty"`
+	Refused  []string `json:"refused,omitempty"`
 
 	// session
 	Action string `json:"action"`
@@ -1676,6 +1689,9 @@ func (d *daemon) dispatch(req request) any {
 	case "settle":
 		reply, gone := d.settle(req)
 		return d.thenLog(reply, releasedByNotification, gone)
+	case "refused":
+		reply, gone := d.refused(req)
+		return d.thenLog(reply, req.HookEvent, gone)
 	case "session":
 		reply, gone := d.session(req)
 		return d.thenLog(reply, releasedBySessionEnd, gone)
@@ -1742,6 +1758,12 @@ func leaseRequestFor(req request) lease.Request {
 		// subagent's call, so the lease keeps its TTL: the side to fail on.
 		if agentIDShape.MatchString(req.Caller) {
 			r.Caller = req.Caller
+		}
+		// A key, never a path or a log field, but it came off the wire and sits on every
+		// build lease, so it is held to a bounded shape. Measured as a UUID (hook-surface.md
+		// section 33.3); anything else is dropped and that lease is left to the reaper.
+		if promptIDShape.MatchString(req.PromptID) {
+			r.PromptID = req.PromptID
 		}
 	} else if agentIDShape.MatchString(req.Resume) {
 		// The subagent a SendMessage resume targets (GOV-B56). Checked against the measured
@@ -2239,6 +2261,54 @@ func (d *daemon) settle(req request) (ackReply, []lease.Released) {
 		if l, ok := d.table.ReleaseBuild(req.Session, id); ok {
 			gone = append(gone, l)
 		}
+	}
+	if len(gone) > 0 {
+		d.pump()
+	}
+	r := ackReply{V: d.speaks, OK: len(gone) > 0, InUse: d.table.InUse()}
+	if len(gone) == 0 {
+		r.Reason = "no_lease"
+	}
+	return r, gone
+}
+
+// promptIDShape bounds a prompt_id taken off the wire: a UUID in every payload measured
+// (hook-surface.md section 33), allowed a little wider so that a format change degrades to the
+// reaper rather than to an error.
+var promptIDShape = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+
+// refusedEvents are the hook events `refused` is registered on. The event names the release in
+// daemon.log, which `doctor --report` pastes into public issues, so it is a closed set.
+var refusedEvents = map[string]bool{"PermissionDenied": true, "PostToolBatch": true, "Interrupt": true}
+
+// refused returns the build leases of calls refused permission, reported by the event Claude
+// Code fires after the refusal (GOV-B94, design.md section 5.6h).
+//
+// A tool_use_id, from PermissionDenied or PostToolBatch, releases its lease only while that
+// lease is still in the foreground (Table.ReleaseRefused): a batch also lists calls that ran,
+// whose leases finish has by then released or marked background. A prompt_id, from an
+// Interrupt for a declined prompt, releases that prompt's main-thread foreground builds
+// (Table.ReleasePrompt). "Held nothing" is the ordinary answer here, as for finish: most calls
+// in most batches were never builds, and the reaper may have been first.
+func (d *daemon) refused(req request) (ackReply, []lease.Released) {
+	if !refusedEvents[req.HookEvent] {
+		return ackReply{V: d.speaks, Reason: "unknown_event", InUse: d.table.InUse()}, nil
+	}
+	if req.Session == "" {
+		return ackReply{V: d.speaks, Reason: "no_session", InUse: d.table.InUse()}, nil
+	}
+	var gone []lease.Released
+	ids := req.Refused
+	if len(ids) > maxEndedPerPrompt {
+		ids = ids[:maxEndedPerPrompt]
+	}
+	for _, id := range ids {
+		if l, ok := d.table.ReleaseRefused(req.Session, id); ok {
+			gone = append(gone, l)
+		}
+	}
+	if req.HookEvent == "Interrupt" && promptIDShape.MatchString(req.PromptID) {
+		gone = append(gone, d.table.ReleasePrompt(req.Session, req.PromptID)...)
 	}
 	if len(gone) > 0 {
 		d.pump()

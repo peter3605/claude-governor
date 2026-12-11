@@ -995,7 +995,7 @@ func ownerUID(fi os.FileInfo) (int, bool) {
 // hooks
 // ---------------------------------------------------------------------------
 
-// wantedHook is one of the six registrations of design.md section 4.1.
+// wantedHook is one of the registrations of design.md section 4.1.
 //
 // The key is (event, args): an entry on the right event running the wrong subcommand is not
 // the hook it looks like. A SubagentStart wired to `governor release` would return leases at
@@ -1038,6 +1038,16 @@ var wantedHooks = []wantedHook{
 	{event: "SubagentStop", args: "release"},
 	{event: "SessionStart", args: "session start"},
 	{event: "SessionEnd", args: "session end"},
+	// GOV-B94: the events Claude Code fires after a permission refusal, which return the build
+	// lease of a call that never ran (design.md section 5.6h, hook-surface.md sections 33 and
+	// 33.7). No matcher on any of them: PostToolBatch and Interrupt have no tool, and
+	// PermissionDenied's tool is filtered in the binary, as finish's is, rather than by a
+	// matcher shape nobody has measured on that event. A Claude Code that does not know one of
+	// these skips that entry with a debug-log warning and runs the rest (measured on 2.1.334
+	// for Interrupt, section 33.7).
+	{event: "PermissionDenied", args: "refused"},
+	{event: "PostToolBatch", args: "refused"},
+	{event: "Interrupt", args: "refused"},
 }
 
 // hookRef is one governor hook registration, as found on disk.
@@ -1169,7 +1179,7 @@ func gateHooksInstalledAt() time.Time {
 	return newest
 }
 
-// checkHooks reports whether all eight hooks are registered and point at a binary that runs.
+// checkHooks reports whether every hook of wantedHooks is registered and point at a binary that runs.
 func (d *diagnosis) checkHooks() {
 	sources, err := hookSources()
 	if err != nil {
@@ -1637,7 +1647,7 @@ func (d *diagnosis) checkProtocol() {
 // doctor is invoked. That case says so in its own detail line rather than claiming more than
 // it checked. See section 13.4.
 func (d *diagnosis) checkBinary() {
-	// Only the binaries behind the eight hooks of section 4.1. A governor command wired to
+	// Only the binaries behind the hooks of section 4.1. A governor command wired to
 	// some other event by hand is the user's business and not evidence about the gate's
 	// build; counting it would report "the hooks point at 2 different binaries" for a
 	// perfectly good install with one extra hook in it.

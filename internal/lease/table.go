@@ -287,6 +287,9 @@ type Request struct {
 	ToolUseID string
 	// Caller is the subagent making a Build call (Lease.Caller). Ignored for an Agent lease.
 	Caller string
+	// PromptID is the prompt a Build call was made under (Lease.PromptID). Ignored for an
+	// Agent lease.
+	PromptID string
 	// Class is carried onto the lease for the release log only (Lease.Class).
 	Class string
 	// Resume is the agent_id a SendMessage resume targets (Lease.Resume). Ignored for a
@@ -761,6 +764,7 @@ func (t *Table) grantLocked(r Request, w float64) Lease {
 		// (hook-surface.md section 19, design.md section 4.3).
 		l.State = Confirmed
 		l.Caller = r.Caller
+		l.PromptID = r.PromptID
 		l.ExpiresAt = now.Add(t.opt.BuildTTL)
 		if r.ToolUseID != "" {
 			t.byTool[r.ToolUseID] = l.ID
@@ -798,6 +802,60 @@ func (t *Table) ReleaseBuild(session, toolUseID string) (Released, bool) {
 		return Released{}, false
 	}
 	return t.dropLocked(l, ""), true
+}
+
+// ReleaseRefused returns the Build lease of a call that a hook event reported refused
+// permission (GOV-B94, design.md section 5.6h), and reports whether there was one.
+//
+// IT RELEASES ONLY A FOREGROUND LEASE, and that is the difference from ReleaseBuild. The
+// events that report a refusal also name calls that ran: PostToolBatch lists every call of its
+// batch, background launches included, whose leases section 5.6c deliberately keeps. Such a
+// call's PostToolUse has already marked it background by the time the batch fires
+// (hook-surface.md section 33.7), so a lease still in the foreground here is one no post event
+// followed. A command that ran in the foreground was released by its own finish and is simply
+// not found. The session is checked for ReleaseBuild's reason.
+func (t *Table) ReleaseRefused(session, toolUseID string) (Released, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	id, ok := t.byTool[toolUseID]
+	if !ok {
+		return Released{}, false
+	}
+	l, ok := t.byID[id]
+	if !ok || l.Kind != Build || l.BackgroundTask != "" {
+		return Released{}, false
+	}
+	if session != "" && l.Session != session {
+		return Released{}, false
+	}
+	return t.dropLocked(l, ""), true
+}
+
+// ReleasePrompt returns every main-thread foreground Build lease of session taken under
+// promptID (GOV-B94, design.md section 5.6h). It answers the Interrupt a hand-declined
+// permission prompt fires, which names the prompt and no call: the decline ends that prompt's
+// turn, so a main-thread build of it that no post event has released is over.
+//
+// It keeps three kinds of lease the prompt_id alone would match. A subagent's (Caller set):
+// its calls carry the parent prompt's prompt_id, and a background subagent works on after the
+// turn ends. A backgrounded one: its command outlives the turn by design. One without a
+// PromptID, from an older gate, which the reaper still covers. An empty promptID matches
+// nothing.
+func (t *Table) ReleasePrompt(session, promptID string) []Released {
+	if session == "" || promptID == "" {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	var out []Released
+	for _, l := range t.leasesForLocked(session) {
+		if l.Kind == Build && l.PromptID == promptID && l.Caller == "" && l.BackgroundTask == "" {
+			out = append(out, t.dropLocked(l, ""))
+		}
+	}
+	return out
 }
 
 // MarkBackground records that a Build lease's command is still running, now as background

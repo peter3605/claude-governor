@@ -1,0 +1,5 @@
+{"hooks":{
+ "PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"cat > /private/tmp/claude-501/s/398133247915/scratchpad/oldcap/pre-$$.json"}]}],
+ "Interrupt":[{"hooks":[{"type":"command","command":"cat > /private/tmp/claude-501/s/398133247915/scratchpad/oldcap/int-$$.json"}]}],
+ "PostToolBatch":[{"hooks":[{"type":"command","command":"cat > /private/tmp/claude-501/s/398133247915/scratchpad/oldcap/ptb-$$.json"}]}]
+}}

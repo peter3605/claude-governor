@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -276,7 +277,7 @@ func TestDoctorReadsTheGitCopy(t *testing.T) {
 		_, data := w.gitCopy()
 		copyOfSelf(t, mkdir(t, filepath.Join(data, "bin")), installedBinaryName)
 		_, found, out := doctor(t)
-		if got := want(t, found, "hooks", "ok", out); !strings.Contains(got.detail, "all 8 registered") {
+		if got := want(t, found, "hooks", "ok", out); !strings.Contains(got.detail, fmt.Sprintf("all %d registered", len(wantedHooks))) {
 			t.Errorf("hooks: %q", got.detail)
 		}
 		// The shim and the guard are one binary, not two.

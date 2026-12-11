@@ -52,7 +52,7 @@ func harnessFires(t *testing.T, event, tool, payload string) (ran bool) {
 		t.Fatalf("hooks.json does not parse: %v", err)
 	}
 	builders := map[string]builder{"finish": buildFinish, "release": buildRelease, "confirm": buildConfirm,
-		"settle": buildSettle}
+		"settle": buildSettle, "refused": buildRefused}
 	for _, entry := range file.Hooks[event] {
 		if entry.Matcher != "" && !regexp.MustCompile("^(?:"+entry.Matcher+")$").MatchString(tool) {
 			continue

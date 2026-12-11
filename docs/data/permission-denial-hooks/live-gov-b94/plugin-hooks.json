@@ -1,0 +1,118 @@
+{
+ "hooks": {
+  "Interrupt": [
+   {
+    "hooks": [
+     {
+      "command": "/private/tmp/claude-501/s/398133247915/scratchpad/live/bin/governor refused",
+      "type": "command"
+     }
+    ]
+   }
+  ],
+  "PermissionDenied": [
+   {
+    "hooks": [
+     {
+      "command": "/private/tmp/claude-501/s/398133247915/scratchpad/live/bin/governor refused",
+      "type": "command"
+     }
+    ]
+   }
+  ],
+  "PostToolBatch": [
+   {
+    "hooks": [
+     {
+      "command": "/private/tmp/claude-501/s/398133247915/scratchpad/live/bin/governor refused",
+      "type": "command"
+     }
+    ]
+   }
+  ],
+  "PostToolUse": [
+   {
+    "hooks": [
+     {
+      "command": "/private/tmp/claude-501/s/398133247915/scratchpad/live/bin/governor finish",
+      "type": "command"
+     }
+    ],
+    "matcher": "Bash"
+   }
+  ],
+  "PostToolUseFailure": [
+   {
+    "hooks": [
+     {
+      "command": "/private/tmp/claude-501/s/398133247915/scratchpad/live/bin/governor finish",
+      "type": "command"
+     }
+    ],
+    "matcher": "Bash"
+   }
+  ],
+  "PreToolUse": [
+   {
+    "hooks": [
+     {
+      "command": "/private/tmp/claude-501/s/398133247915/scratchpad/live/bin/governor gate",
+      "timeout": 30,
+      "type": "command"
+     }
+    ],
+    "matcher": "Agent|Task|SendMessage|Bash"
+   }
+  ],
+  "SessionEnd": [
+   {
+    "hooks": [
+     {
+      "command": "/private/tmp/claude-501/s/398133247915/scratchpad/live/bin/governor session end",
+      "type": "command"
+     }
+    ]
+   }
+  ],
+  "SessionStart": [
+   {
+    "hooks": [
+     {
+      "command": "/private/tmp/claude-501/s/398133247915/scratchpad/live/bin/governor session start",
+      "type": "command"
+     }
+    ]
+   }
+  ],
+  "SubagentStart": [
+   {
+    "hooks": [
+     {
+      "command": "/private/tmp/claude-501/s/398133247915/scratchpad/live/bin/governor confirm",
+      "type": "command"
+     }
+    ]
+   }
+  ],
+  "SubagentStop": [
+   {
+    "hooks": [
+     {
+      "command": "/private/tmp/claude-501/s/398133247915/scratchpad/live/bin/governor release",
+      "type": "command"
+     }
+    ]
+   }
+  ],
+  "UserPromptSubmit": [
+   {
+    "hooks": [
+     {
+      "command": "/private/tmp/claude-501/s/398133247915/scratchpad/live/bin/governor settle",
+      "type": "command"
+     }
+    ]
+   }
+  ]
+ }
+}
