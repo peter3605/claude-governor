@@ -285,6 +285,8 @@ type Request struct {
 	Weight float64
 	// ToolUseID keys a Build lease for release. Ignored for an Agent lease.
 	ToolUseID string
+	// Caller is the subagent making a Build call (Lease.Caller). Ignored for an Agent lease.
+	Caller string
 	// Class is carried onto the lease for the release log only (Lease.Class).
 	Class string
 	// Resume is the agent_id a SendMessage resume targets (Lease.Resume). Ignored for a
@@ -758,6 +760,7 @@ func (t *Table) grantLocked(r Request, w float64) Lease {
 		// event to confirm against and a tentative state would only ever expire
 		// (hook-surface.md section 19, design.md section 4.3).
 		l.State = Confirmed
+		l.Caller = r.Caller
 		l.ExpiresAt = now.Add(t.opt.BuildTTL)
 		if r.ToolUseID != "" {
 			t.byTool[r.ToolUseID] = l.ID
@@ -1384,6 +1387,11 @@ func (t *Table) decide(l Lease, now time.Time, dead map[string]bool, live Livene
 			// Its holder is a background task, not a process (GOV-B41). Named apart so
 			// the release log tells a finished background build from a dead session.
 			why = "task-ended"
+		} else if l.Kind == Build {
+			// A foreground build is reported dead only when its transcript shows the call
+			// was refused permission and never ran (GOV-B91). A build lease has no owner
+			// PID, so nothing else makes Alive say no.
+			why = "refused"
 		}
 		return reapVerdict{act: reapDrop, why: why}
 	}
