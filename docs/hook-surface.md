@@ -3525,15 +3525,60 @@ The trace line, verbatim:
    permission decision, and nothing fires after it until the person's next prompt. A fix
    cannot be a new release on an existing post event; it needs either a later signal (the next
    `UserPromptSubmit`, the transcript's `User rejected tool use` result) or an event this
-   Claude Code version may offer and §10 has not measured.
+   Claude Code version may offer and §10 has not measured. **Decided not to fix (GOV-B91):**
+   the cost measured in §32.6 does not pay for a transcript read in a blocking hook, and
+   design.md §6, under the permission-refused row, records why.
 3. **How often it costs.** `daemon.log` from 2026-11-15 to 12-10 holds 86 build leases released
    `by=reaper:expired`, out of 1,429 build releases. That is an upper bound on declines,
    since a foreground build that runs past 300 s also ends there. Since 2026-11-29 it has been 0 to
-   5 a day. At that rate the leak costs a few slot-minutes a day, at most.
+   5 a day. At that rate the leak costs a few slot-minutes a day, at most. §32.6 splits the
+   86 by cause: 9 were refusals.
 
 ### 32.5 Still unmeasured
 
 - Whether "No, and tell Claude what to do differently", or pressing Esc at the prompt, differs
   from the decline recorded here. Both render the same `Interrupted` line; only one was measured.
-- Whether an auto-mode classifier denial, as opposed to a human decline, raises a post event.
+- Whether any hook event fires on the denial itself, after the decision. None the governor
+  registers does.
 - Linux.
+
+The auto-mode classifier denial, listed here until GOV-B91, is measured in §32.6.
+
+### 32.6 What the 86 TTL releases were, and the auto-mode classifier denial (GOV-B91)
+
+**Provenance.** No new session. A one-off read of `~/.claude/governor/daemon.log` (2026-11-15
+to 12-10) and every transcript under `~/.claude/projects/`, subagent transcripts included, on
+2026-12-10. `daemon.log` records no `tool_use_id`, so each `by=reaper:expired` build release
+was matched to the session's `Bash` `tool_use` nearest its grant time (release time minus
+`held`, within 2 s before to 5 s after), and classified by that call's `tool_result`.
+
+| Cause | Leases |
+|---|---|
+| foreground build that ran past 300 s (result 295 s or more after the call) | 41 |
+| `run_in_background: true` | 16 |
+| `Command was moved to the background … after running for 180s`, all on 11-15 and 11-16, before GOV-B41 (§26) released such builds | 9 |
+| Bash timeout | 2 |
+| **auto-mode classifier denial** | **8** |
+| **human decline** (§32.2's own probe) | **1** |
+| no `tool_use` within the window, an ambiguous match (a result that completed normally, so not the leaked call), or a false match on the word "rejected" in output | 9 |
+
+**The classifier denial leaks exactly as the human decline does.** Eight build leases, Claude
+Code 2.1.325 to 2.1.337, six of them inside a subagent: the gate granted on `PreToolUse`, the
+classifier refused, `daemon.log` holds no `PostToolUse` or `PostToolUseFailure` release for
+the call, and the reaper collected the lease at the TTL. The `tool_result` arrives 1 to 5 s
+after the `tool_use`, `is_error: true`. One verbatim, session `741ef273`, 2.1.332,
+`toolu_01BYrNDTSAfq9gR5oJsG6sGc`, `content` (opening, of a longer fixed text):
+
+```
+Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Undermining Oversight]. If you have other tasks that don't depend on this action, continue working on those.
+```
+
+`toolUseResult` is the same text prefixed `Error: `. The reason in brackets varies
+(`[Destructive or Unwanted Actions]` in four of the eight).
+
+**Unlike the human decline, it does not end the turn.** The model carries on in the same turn,
+so the next `UserPromptSubmit` can be minutes or a whole task away. In two of the eight the
+leaked lease made spawns wait while it was held: in `d95ba2d8`'s window that session parked 20 s
+and was denied once at `slots=2.16/1`, and another session, `440ddf15`, parked 15 s at the same
+count; `5e4f8be4` parked 12 s and 5 s at `slots=1.08/1`, later in the same turn. Nothing waited
+during the other seven leaked windows.
