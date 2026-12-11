@@ -3519,15 +3519,15 @@ The trace line, verbatim:
 ### 32.4 Consequences
 
 1. **The lease is held for the full TTL**: one slot of weight 1.00, for 300 s from the grant,
-   for a command that never ran. design.md §6's permission-refused row holds for interactive
+   for a command that never ran. design.md §5.6's permission-refused row holds for interactive
    declines as well as headless refusals.
 2. **No event the governor registers marks the decline.** `PreToolUse` fires before the
    permission decision, and nothing fires after it until the person's next prompt. A fix
    cannot be a new release on an existing post event; it needs either a later signal (the next
    `UserPromptSubmit`, the transcript's `User rejected tool use` result) or an event this
-   Claude Code version may offer and §10 has not measured. **Decided not to fix (GOV-B91):**
-   the cost measured in §32.6 does not pay for a transcript read in a blocking hook, and
-   design.md §6, under the permission-refused row, records why.
+   Claude Code version may offer and §10 has not measured. **Fixed (GOV-B91), from the transcript:**
+   the daemon's reaper, not a hook, finds the call's refused result and releases the lease
+   `by=reaper:refused` within one 2 s pass (§32.6, design.md §5.6h).
 3. **How often it costs.** `daemon.log` from 2026-11-15 to 12-10 holds 86 build leases released
    `by=reaper:expired`, out of 1,429 build releases. That is an upper bound on declines,
    since a foreground build that runs past 300 s also ends there. Since 2026-11-29 it has been 0 to
@@ -3582,3 +3582,14 @@ leaked lease made spawns wait while it was held: in `d95ba2d8`'s window that ses
 and was denied once at `slots=2.16/1`, and another session, `440ddf15`, parked 15 s at the same
 count; `5e4f8be4` parked 12 s and 5 s at `slots=1.08/1`, later in the same turn. Nothing waited
 during the other seven leaked windows.
+
+**What it led to (GOV-B91).** The `tool_result` above is the only record of a refusal, so the
+daemon's reaper reads it. For each foreground build lease it reads the tail of the transcript
+the call was made in (the subagent's own file for a subagent's call, named by the `caller` the
+gate now sends) and releases the lease when it finds a result for that `tool_use_id` with
+`is_error: true` and one of the five refusal texts measured here: `User rejected tool use`,
+the declined-with-feedback text, the classifier's, the built-in safety check's
+(`Error: Permission for this command was denied by a built-in Claude Code safety check…`, 8 on
+this machine) and a deny rule's (`Error: Permission to use Bash with command … has been
+denied.`, 10). The release is logged `by=reaper:refused`. design.md §5.6h has the decision and
+its bounds.

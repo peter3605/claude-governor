@@ -155,6 +155,11 @@ type request struct {
 	Resume          string   `json:"resume,omitempty"`
 	BackgroundAgent bool     `json:"background_agent,omitempty"`
 	Running         []string `json:"running,omitempty"`
+	// Caller is the subagent making a build call, from the PreToolUse payload's agent_id
+	// (GOV-B91). It names the transcript the reaper reads for a refused call. Not agent_id,
+	// which on this connection means the agent being confirmed. Additive for Resume's reason:
+	// an older gate sends none and a subagent's refused build keeps the TTL, as before.
+	Caller string `json:"caller,omitempty"`
 
 	// session
 	Action string `json:"action"`
@@ -1732,6 +1737,12 @@ func leaseRequestFor(req request) lease.Request {
 		// but its release comes from SubagentStop with no tool_use_id at all, so indexing it
 		// here would build an index nothing can ever look up.
 		r.ToolUseID = req.ToolUseID
+		// Checked against the measured id shape because it came off the wire and becomes a
+		// path element. Anything else reads the main transcript, which holds no result for a
+		// subagent's call, so the lease keeps its TTL: the side to fail on.
+		if agentIDShape.MatchString(req.Caller) {
+			r.Caller = req.Caller
+		}
 	} else if agentIDShape.MatchString(req.Resume) {
 		// The subagent a SendMessage resume targets (GOV-B56). Checked against the measured
 		// id shape because it came off the wire and is used as a key; anything else is a

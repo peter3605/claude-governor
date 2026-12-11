@@ -145,6 +145,10 @@ type acquireRequest struct {
 	// oldest pending spawn. Additive for Tool's reason: an older daemon ignores it and binds
 	// FIFO, as before.
 	Resume string `json:"resume,omitempty"`
+	// Caller is the payload's agent_id on a build call made by a subagent (GOV-B91): the
+	// daemon's reaper reads that subagent's transcript to see the call refused. Additive for
+	// Tool's reason: an older daemon ignores it.
+	Caller string `json:"caller,omitempty"`
 }
 
 // acquireResponse is the granted and refused replies of design.md section 7, decoded into
@@ -960,6 +964,15 @@ func resumeTarget(p hookPayload) string {
 	return ""
 }
 
+// buildCaller is the subagent making a build call, or "" for the main thread and for any
+// spawn. A spawn's agent_id is its parent, which is depth's business, not this field's.
+func buildCaller(p hookPayload, in intent) string {
+	if in.kind == "build" {
+		return p.AgentID
+	}
+	return ""
+}
+
 // acquireRequestFor builds the wire request from the hook payload and the gate's decision.
 func acquireRequestFor(p hookPayload, in intent, speaks int) acquireRequest {
 	// Depth is sent for a spawn only (design.md section 6.3, GOV-B35). The depth rule exists
@@ -983,6 +996,7 @@ func acquireRequestFor(p hookPayload, in intent, speaks int) acquireRequest {
 		Slots:     in.weight,
 		Depth:     depth,
 		Resume:    resumeTarget(p),
+		Caller:    buildCaller(p, in),
 		// What the gate is willing to be held for. The daemon parks the request for at most
 		// this long and answers either way; a gate that cannot perform a wait sends zero,
 		// which is what GOV-07 did and what an older binary still does.

@@ -65,6 +65,13 @@ type Lease struct {
 	// ToolUseID is the PreToolUse key a Build lease is released by. Empty on an Agent
 	// lease, whose SubagentStart carries no such key and must be correlated FIFO instead.
 	ToolUseID string
+	// Caller is the subagent whose Bash call took this Build lease, or empty when the main
+	// thread did (GOV-B91). It names which transcript the call's tool_result is written to:
+	// a subagent's calls land in its own file, not the session's. Liveness reads it there to
+	// see a refused command, one that never ran and raises no post event (hook-surface.md
+	// section 32). It is NOT AgentID, for BackgroundAgent's reason: a build is not an agent.
+	// Empty on every Agent lease.
+	Caller string
 	// BackgroundTask is the harness's task ID for a Build lease whose command was moved to
 	// the background, either by run_in_background or by passing its timeout (GOV-B41). It is
 	// set by MarkBackground from the PostToolUse that carried tool_response.backgroundTaskId,
@@ -137,7 +144,8 @@ type Released struct {
 	At time.Time
 	// Why is set by the reaper only: "expired", "ceiling" (a backgrounded build renewed while
 	// its task ran, until DefaultBackgroundBuildCeiling), "session-dead", "owner-dead" or
-	// "task-ended". The other
+	// "task-ended" or "refused" (a foreground build whose call was refused permission, so it
+	// never ran: GOV-B91). The other
 	// paths are named by their caller, which knows which hook it is answering.
 	Why string
 }

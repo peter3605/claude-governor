@@ -168,6 +168,10 @@ func (v PIDLiveness) Alive(l Lease) bool {
 		found, ended := v.taskState(l.Session, l.BackgroundTask)
 		return !found || !ended
 	}
+	if l.Kind == Build && v.refused(l) {
+		// Its call was refused permission and never ran (GOV-B91).
+		return false
+	}
 	if l.OwnerPID <= 0 {
 		return true // nothing was ever bound; the TTL is what collects this lease
 	}
