@@ -20,6 +20,11 @@ import (
 //
 // It is the reaper that reads it, through Alive, with the table's lock released, and never a
 // hook: the gate and settle are blocked on by Claude Code, the reaper is not.
+//
+// SINCE GOV-B94 IT IS THE FALLBACK. The denial's own hook events (PermissionDenied,
+// PostToolBatch, Interrupt) release first, by structure rather than by these texts (design.md
+// section 5.6h); this read covers what they miss: a hook that failed open, a Claude Code
+// without Interrupt, a lease from an older gate.
 
 // refusalTail bounds how much of the end of a transcript is read on one reaper pass. The
 // refusal is written within seconds of the grant, and the reaper looks every two; a call's
@@ -28,8 +33,8 @@ import (
 const refusalTail = 1 << 20
 
 // refusalTexts are the toolUseResult strings Claude Code writes for a Bash call that was
-// refused and never ran, as measured in this machine's transcripts (hook-surface.md section
-// 32.6). Each is matched as a prefix of the whole string. A command that ran and failed
+// refused and never ran, as measured in this machine's transcripts (hook-surface.md sections
+// 32.6 and 33.7). Each is matched as a prefix of the whole string. A command that ran and failed
 // reads "Error: Exit code N", which none of these can match.
 var refusalTexts = []string{
 	// Declined by hand at the permission prompt (section 32.2).
@@ -43,6 +48,11 @@ var refusalTexts = []string{
 	"Error: Permission for this command was denied by a built-in Claude Code safety check",
 	// A deny rule, or a headless session with no one to ask. Completed by " has been denied."
 	"Error: Permission to use Bash with command ",
+	// dontAsk mode, measured inside a subagent (GOV-B94, section 33.7).
+	"Error: Permission to use Bash has been denied because Claude Code is running in don't ask mode.",
+	// A permission prompt declined by hand inside a (background) subagent, No and Esc alike
+	// (GOV-B94, section 33.7). Not the main thread's text, which is the first in this list.
+	"Error: Permission for this tool use was denied. The tool use was rejected",
 }
 
 // isRefusal reports whether a tool_result's toolUseResult says its call was refused.
@@ -54,7 +64,7 @@ func isRefusal(s string) bool {
 		if p == "User rejected tool use" {
 			return s == p
 		}
-		if strings.HasPrefix(p, "Error: Permission to use Bash") {
+		if p == "Error: Permission to use Bash with command " {
 			return strings.HasSuffix(s, " has been denied.")
 		}
 		return true

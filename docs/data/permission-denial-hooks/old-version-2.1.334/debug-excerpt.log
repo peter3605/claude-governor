@@ -1,0 +1,9 @@
+2026-12-11T03:44:08.667Z [WARN] Plugin probeplug: hooks.Interrupt: unknown hook event; entry ignored
+2026-12-11T03:44:08.667Z [DEBUG] Read hooks.json for plugin probeplug (enabled=true): /private/tmp/claude-501/s/398133247915/scratchpad/oldplug/hooks/hooks.json
+2026-12-11T03:44:08.668Z [DEBUG] Loaded inline plugin from path: probeplug
+2026-12-11T03:44:11.690Z [DEBUG] Loading hooks from plugin: probeplug
+2026-12-11T03:44:11.710Z [DEBUG] Checking plugin probeplug: skillsPath=none, skillsPaths=0 paths
+2026-12-11T03:44:12.490Z [DEBUG] Hooks: checkForNewResponses returning 0 responses, 0 hooks still pending
+2026-12-11T03:44:13.594Z [DEBUG] Hooks: PreToolUse:Bash [cat > /private/tmp/claude-501/s/398133247915/scratchpad/oldcap/pre-$$.json] (plugin probeplug@inline) finished with status 0 (21ms)
+2026-12-11T03:44:13.724Z [DEBUG] Hooks: PostToolBatch [cat > /private/tmp/claude-501/s/398133247915/scratchpad/oldcap/ptb-$$.json] (plugin probeplug@inline) finished with status 0 (9ms)
+2026-12-11T03:44:13.731Z [DEBUG] Hooks: checkForNewResponses returning 0 responses, 0 hooks still pending

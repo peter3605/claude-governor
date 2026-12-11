@@ -157,6 +157,13 @@ func TestEveryReplyCarriesTheProtocolVersion(t *testing.T) {
 		{"session", map[string]any{"v": protocolVersion, "op": "session", "action": "start",
 			"session": "vsweep3", "pid": os.Getpid(), "weight": 1}},
 		{"status", acquireStatusReq()},
+		// GOV-B94: answered on every path, the release, nothing held, and an event it refuses.
+		{"refused", map[string]any{"v": protocolVersion, "op": "refused", "session": "vsweep",
+			"hook_event": "PostToolBatch", "refused": []string{"toolu_none"}}},
+		{"refused, Interrupt", map[string]any{"v": protocolVersion, "op": "refused", "session": "vsweep",
+			"hook_event": "Interrupt", "prompt_id": "c123b215-d6c3-455f-9ba9-61ee2616d1bb"}},
+		{"refused, unknown event", map[string]any{"v": protocolVersion, "op": "refused", "session": "vsweep",
+			"hook_event": "Stop"}},
 		{"unknown op", map[string]any{"v": protocolVersion, "op": "nonesuch"}},
 		{"unsupported version", map[string]any{"v": otherVersion, "op": "status"}},
 	}

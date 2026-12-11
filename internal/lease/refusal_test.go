@@ -62,6 +62,13 @@ var measuredRefusals = []struct{ name, content, result string }{
 	{"deny rule",
 		"Permission to use Bash with command go build ./... has been denied.",
 		"Error: Permission to use Bash with command go build ./... has been denied."},
+	// GOV-B94 (section 33.7), from subagent transcripts, verbatim but for the dontAsk tail.
+	{"dontAsk mode",
+		"Permission to use Bash has been denied because Claude Code is running in don't ask mode. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat.",
+		"Error: Permission to use Bash has been denied because Claude Code is running in don't ask mode. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat."},
+	{"declined by hand inside a subagent",
+		"Permission for this tool use was denied. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). Try a different approach or report the limitation to complete your task.",
+		"Error: Permission for this tool use was denied. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). Try a different approach or report the limitation to complete your task."},
 }
 
 // writeTranscript writes lines as a transcript, for the main thread or (caller set) for a

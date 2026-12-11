@@ -72,6 +72,13 @@ type Lease struct {
 	// section 32). It is NOT AgentID, for BackgroundAgent's reason: a build is not an agent.
 	// Empty on every Agent lease.
 	Caller string
+	// PromptID is the prompt_id of the PreToolUse that took this Build lease (GOV-B94), or
+	// empty from a gate that predates the field. A hand-declined permission prompt fires an
+	// Interrupt that names the prompt and no call (hook-surface.md section 33.3), and the
+	// decline ends that prompt's turn, so ReleasePrompt finds the main thread's foreground
+	// builds by it. A subagent's call carries its parent prompt's prompt_id too (section
+	// 33.7), which is why Caller is checked beside it. Empty on every Agent lease.
+	PromptID string
 	// BackgroundTask is the harness's task ID for a Build lease whose command was moved to
 	// the background, either by run_in_background or by passing its timeout (GOV-B41). It is
 	// set by MarkBackground from the PostToolUse that carried tool_response.backgroundTaskId,

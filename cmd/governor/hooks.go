@@ -68,6 +68,10 @@ type hookRequest struct {
 	TaskID string   `json:"task_id,omitempty"`
 	Ended  []string `json:"ended,omitempty"`
 
+	// refused (GOV-B94): see the daemon's request struct.
+	Refused  []string `json:"refused,omitempty"`
+	PromptID string   `json:"prompt_id,omitempty"`
+
 	// confirm
 	Lease string `json:"lease,omitempty"`
 
@@ -133,6 +137,21 @@ type lifecyclePayload struct {
 	// whose tasks run on through the stop, or a foreground one, which does not and whose
 	// tasks are killed (GOV-B56).
 	BackgroundTasks []backgroundTask `json:"background_tasks"`
+	// PromptID, Reason and ToolCalls are read by `refused` alone (GOV-B94, hook-surface.md
+	// section 33). Interrupt carries the first two and names no call; PostToolBatch carries
+	// the third, every call of the batch with its tool_use_id and its result.
+	PromptID  string      `json:"prompt_id"`
+	Reason    string      `json:"reason"`
+	ToolCalls []batchCall `json:"tool_calls"`
+}
+
+// batchCall is one entry of a PostToolBatch payload's tool_calls. The response is kept raw: it
+// is a string in every batch measured (hook-surface.md section 33.7), and decoding it as one
+// would fail the whole payload on the day a version sends an object.
+type batchCall struct {
+	ToolName     string          `json:"tool_name"`
+	ToolUseID    string          `json:"tool_use_id"`
+	ToolResponse json.RawMessage `json:"tool_response"`
 }
 
 // backgroundTask is one entry of a Stop or SubagentStop payload's background_tasks.
@@ -156,6 +175,10 @@ func runFinish(_ []string, _ io.Writer, stderr io.Writer) int {
 
 func runSettle(_ []string, _ io.Writer, stderr io.Writer) int {
 	return lifecycleHook(os.Stdin, stderr, transport.Dial{}, hookBudget, buildSettle)
+}
+
+func runRefused(_ []string, _ io.Writer, stderr io.Writer) int {
+	return lifecycleHook(os.Stdin, stderr, transport.Dial{}, hookBudget, buildRefused)
 }
 
 func runSession(args []string, stdout io.Writer, stderr io.Writer) int {
@@ -295,6 +318,84 @@ func buildFinish(p lifecyclePayload, diag io.Writer) (hookRequest, bool) {
 		ToolUseID: p.ToolUseID,
 		HookEvent: p.HookEventName,
 	}, true
+}
+
+// buildRefused reports a call refused permission, from the event Claude Code fires after the
+// refusal (GOV-B94, design.md section 5.6h, hook-surface.md sections 33 and 33.7).
+//
+// PreToolUse fires before the permission decision, so the gate grants a build lease for a call
+// that is then refused and never runs, and no post event follows. Three events do follow, one
+// per kind of refusal, and this one hook is registered on all three:
+//
+//   - PermissionDenied, for the auto-mode classifier: the call's own tool_use_id.
+//   - PostToolBatch, for every refusal in its batch, in a subagent too: each Bash call's
+//     tool_use_id. The batch also lists calls that RAN, and that is safe because it fires only
+//     once every PostToolUse hook of the batch has exited (section 33.7): the daemon releases
+//     only a lease still in the foreground, which a call that ran no longer holds.
+//   - Interrupt with reason permission_denied, for a main-thread prompt declined by hand: no
+//     call at all, only the prompt_id the gate recorded on the leases of that prompt.
+//
+// It decides nothing and prints nothing on stdout. Everything that is not one of those three
+// shapes is answered here, before any socket: a batch of Reads, an Interrupt for any other
+// reason, a denial of some other tool.
+func buildRefused(p lifecyclePayload, diag io.Writer) (hookRequest, bool) {
+	req := hookRequest{
+		V: protocolVersion, Op: "refused",
+		Principal: localPrincipal(),
+		Session:   p.SessionID,
+		HookEvent: p.HookEventName,
+	}
+	switch p.HookEventName {
+	case "PermissionDenied":
+		if p.ToolName != buildToolName || p.ToolUseID == "" {
+			return hookRequest{}, false
+		}
+		req.Refused = []string{p.ToolUseID}
+	case "PostToolBatch":
+		for _, c := range p.ToolCalls {
+			if c.ToolName != buildToolName || c.ToolUseID == "" || backgroundReceipt(c.ToolResponse) {
+				continue
+			}
+			if len(req.Refused) == maxEndedPerPrompt {
+				break
+			}
+			req.Refused = append(req.Refused, c.ToolUseID)
+		}
+		if len(req.Refused) == 0 {
+			return hookRequest{}, false
+		}
+	case "Interrupt":
+		// Only a declined permission prompt ends a turn whose builds never ran. An Interrupt
+		// for anything else, such as Esc while a build runs, is a command PostToolUseFailure
+		// already reports.
+		if p.Reason != "permission_denied" || p.PromptID == "" {
+			return hookRequest{}, false
+		}
+		req.PromptID = p.PromptID
+	default:
+		fmt.Fprintf(diag, "governor refused: not registered for %q; nothing sent\n", p.HookEventName)
+		return hookRequest{}, false
+	}
+	return req, true
+}
+
+// backgroundReceipt reports whether a batch call's response is a background launch's receipt,
+// "Command running in background with ID: …" or a command moved there past its timeout.
+//
+// It is the belt to the daemon's braces. A launch's lease is marked background by finish before
+// the batch fires, and then the daemon will not release it. The one case that order cannot
+// cover is a finish that ran out of its 100 ms before the daemon marked the lease: this keeps
+// the batch from cutting that running build. Skipping costs only this release, which the
+// reaper and the TTL still make.
+func backgroundReceipt(raw json.RawMessage) bool {
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		return strings.Contains(text, "in background with ID") || strings.Contains(text, "moved to the background")
+	}
+	var obj struct {
+		BackgroundTaskID string `json:"backgroundTaskId"`
+	}
+	return json.Unmarshal(raw, &obj) == nil && obj.BackgroundTaskID != ""
 }
 
 // notificationTag opens the prompt Claude Code submits when a background task ends.

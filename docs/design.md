@@ -157,7 +157,13 @@ a test.
     "SessionStart":  [{ "hooks": [{ "type": "command",
                                     "command": "${CLAUDE_PLUGIN_ROOT}/bin/governor session start" }] }],
     "SessionEnd":    [{ "hooks": [{ "type": "command",
-                                    "command": "${CLAUDE_PLUGIN_ROOT}/bin/governor session end" }] }]
+                                    "command": "${CLAUDE_PLUGIN_ROOT}/bin/governor session end" }] }],
+    "PermissionDenied": [{ "hooks": [{ "type": "command",
+                                    "command": "${CLAUDE_PLUGIN_ROOT}/bin/governor refused" }] }],
+    "PostToolBatch": [{ "hooks": [{ "type": "command",
+                                    "command": "${CLAUDE_PLUGIN_ROOT}/bin/governor refused" }] }],
+    "Interrupt":     [{ "hooks": [{ "type": "command",
+                                    "command": "${CLAUDE_PLUGIN_ROOT}/bin/governor refused" }] }]
   }
 }
 ```
@@ -214,6 +220,17 @@ that needs a registration of its own. The other two are `SubagentStop` and the r
 task-file check (§4.3, §5.6c). A foreground subagent's background tasks need neither, because
 Claude Code kills them at `SubagentStop`, which `release` already handles (§4.3). A background
 subagent's run on through its idle stops and end through the task-file check (§5.6g).
+
+**`PermissionDenied`, `PostToolBatch` and `Interrupt` are the ninth to eleventh hooks, and they
+return the build lease of a call refused permission (GOV-B94, §5.6h).** `PreToolUse` fires before
+the permission decision, so the gate grants a lease for a call that is then refused and never
+runs, and no post event follows. Each of the three fires after a refusal of its own kind
+([hook-surface.md](hook-surface.md) §33, §33.7), and all three run `governor refused`, which
+reads the payload's `hook_event_name`. None takes a matcher: `PostToolBatch` and `Interrupt`
+have no tool to match, and `PermissionDenied` filters on `tool_name` in the binary, as `finish`
+does, rather than rely on a matcher shape nobody has measured on that event. A batch with no
+`Bash` call, and an `Interrupt` for any other reason, are dropped before any I/O. A Claude Code
+before 2.1.335 skips the `Interrupt` entry with a debug-log warning and runs the rest.
 
 `timeout` is set explicitly rather than inherited: the default was measured at over 150 s with
 no established ceiling (§10.1), which is not a number to build a wait window on. 30 s gives the
@@ -1706,7 +1723,7 @@ a posture. It is the measured behaviour.
 | command succeeds | `PostToolUse` | its real runtime |
 | non-zero exit the harness interprets (`grep`, no match) | `PostToolUse` | its real runtime |
 | **command errors** — non-zero exit, failed compile, missing binary | `PostToolUseFailure` (GOV-49; hook-surface.md §25) | its real runtime |
-| **permission refused** — the call needed approval and did not get it | **the reaper, from the transcript** (GOV-B91, §5.6h) — `PreToolUse` fired and took the lease, then neither post event did: headless (§25), declined by hand (hook-surface.md §32), or denied by the auto-mode classifier, a deny rule or the safety check (§32.6). The reaper finds the call's refused `tool_result` and releases it, `by=reaper:refused`; a transcript it cannot find or read leaves it to the TTL | from the refusal to the next reaper pass, at most 2 s |
+| **permission refused** — the call needed approval and did not get it | **the denial's own hook event** (GOV-B94, §5.6h): `PermissionDenied` for the auto-mode classifier, `Interrupt` (`reason: "permission_denied"`) for a main-thread prompt declined by hand, and `PostToolBatch` for every refusal in its batch, subagents included — `PreToolUse` fired and took the lease, then neither post event did (hook-surface.md §25, §32, §33). Logged `by=` the event. Behind them, **the reaper, from the transcript** (GOV-B91), `by=reaper:refused`, for what no event released; a transcript it cannot find or read leaves it to the TTL | from the refusal to its event, tens of ms, or to the end of its batch; at most 2 s by the reaper |
 | **`run_in_background: true`** or **`timeout` exceeded**, on the main thread | the `<task-notification>` on `UserPromptSubmit` (GOV-B41; hook-surface.md §26), or the reaper's task-file check, whichever is first | its real runtime, plus at most one foreground tool call or one 2 s reaper tick |
 | the same, in a **subagent** | the reaper's task-file check, or `SubagentStop`, which kills the task (GOV-B41) | its real runtime, plus at most one 2 s reaper tick |
 | the same, task output file **not found** (e.g. `CLAUDE_CODE_TMPDIR` set) | notification or `SubagentStop` if one comes; otherwise **the reaper, at TTL** | up to the full TTL |
@@ -1721,8 +1738,9 @@ remains at the TTL is a backgrounded build whose task file cannot be found; the
 permission-refused call was the other until GOV-B91 (§5.6h). A backgrounded build that outlives the TTL with its file found is
 held to its end since GOV-B43, up to a 2 h ceiling.
 
-**The permission-refused call is released from its transcript (GOV-B91, §5.6h).** It was the
-last row the TTL collected for a command that had ended, or here never started.
+**The permission-refused call is released by the denial's own event (GOV-B94), and from its
+transcript behind that (GOV-B91, §5.6h).** It was the last row the TTL collected for a command
+that had ended, or here never started.
 
 **The TTL is therefore a control constant, not a safety margin, and it is set from
 measurement.** Over the corpus `tools/bashcorpus` collects — 20,614 `Bash` calls from 498
@@ -2364,7 +2382,54 @@ the TTL until the gate is upgraded. A refusal whose text this Claude Code versio
 not recognised, and keeps the TTL; `TestARefusedBuildIsReleasedByTheReaper` pins the texts.
 Whether a hook event fires on the denial itself was GOV-B92, and three do (`hook-surface.md`
 §33): `PermissionDenied` for the classifier, `Interrupt` for a hand decline, `PostToolBatch` for
-the classifier and a deny rule. Releasing on them in place of this read is GOV-B94.
+the classifier and a deny rule. GOV-B94 releases on them, below.
+
+**Decision (GOV-B94, 2026-12-11): the denial's own events release first, and this read stays
+behind them.** hook-surface.md §33.7 measured the rest: inside a subagent a deny rule, `dontAsk`
+and a hand decline each fire `PostToolBatch`, from the subagent, and nothing else; two of those
+refusal texts are ones this read did not know; `PostToolBatch` fires only once every
+`PostToolUse` hook of its batch has exited; and `PermissionDenied` and `PostToolBatch` are in
+every version back to 2.1.150, `Interrupt` from 2.1.335. All three are registered, each running
+`governor refused`, which sends the daemon the `refused` op (§7) and decides nothing:
+
+| Event | Sent when | What the daemon releases | Logged |
+|---|---|---|---|
+| `PermissionDenied` | `tool_name` is `Bash` | the build lease of that `tool_use_id`, if it is still a foreground one | `by=PermissionDenied` |
+| `PostToolBatch` | for each `Bash` call of the batch, up to 32, but one whose `tool_response` is a background receipt | the build lease of each `tool_use_id` that is still a foreground one | `by=PostToolBatch` |
+| `Interrupt` | `reason` is `permission_denied` | every main-thread (`caller` empty) foreground build lease of the session that the gate took under that `prompt_id` | `by=Interrupt` |
+
+- **`PostToolBatch` releases by structure, not by text.** The batch's event waits for the post
+  hooks of its calls, and `finish` waits for the daemon's answer, so by the time it arrives every
+  call of the batch that ran has had its lease released (foreground) or marked background
+  (§5.6c). A build lease still held in the foreground and named in the batch therefore belongs
+  to a call no post event followed: a refused one. Every refusal text, the two §33.7 found and
+  any a later version writes, is handled the same. The hook also skips a call whose response is
+  a background receipt (`… background with ID …`), for the one case structure cannot see: a
+  `finish` that ran out of its 100 ms before the daemon marked the lease. Skipping costs only
+  this release, which the reaper and the TTL still make; releasing would have cut a running
+  build.
+- **`PermissionDenied` stays beside it**, though the batch also names the classifier's refusal,
+  because a batch is held until its slowest call ends: a refused build beside a ten-minute test
+  waits ten minutes for `PostToolBatch` and tens of milliseconds for `PermissionDenied`.
+- **`Interrupt` names no call** (§33.3). A hand decline ends the turn, so every main-thread
+  foreground build lease taken under that prompt is over: the refused call's, and any other
+  call of the same message, which the decline also stops. The gate now sends the payload's
+  `prompt_id` with each build (§7, additive) and the lease keeps it. A subagent's call carries
+  its parent prompt's `prompt_id` too (§33.7), so the release also requires an empty `caller`:
+  a background subagent outlives the interrupted turn. Backgrounded leases are never touched,
+  and any other `reason` releases nothing. A lease from a gate older than the field has no
+  `prompt_id` and is left to the reaper.
+- **The transcript read stays, behind them**, for: a hook that failed open (no daemon, past its
+  deadline, an older daemon that answers `unknown_op`); a Claude Code before 2.1.335, where the
+  plugin's `Interrupt` entry is skipped with a debug-log warning only (hook-surface.md §33.7);
+  a lease from an older gate; and any refusal no event names. Its list gains the two texts of
+  §33.7, `dontAsk`'s and a hand decline inside a subagent's. Whichever path reaches a lease
+  first releases it, and the others find it gone, which is the ordinary "no lease" answer.
+- **What none of this covers.** Whether `PermissionDenied` fires for a classifier denial inside a
+  subagent was not provoked in eleven tries (§33.7); the batch releases that lease either way.
+  Nothing new runs on the hot path: `refused` is a lifecycle hook with the 100 ms budget, which
+  costs a process start on every `PostToolBatch` and a socket round trip only when the batch
+  holds a `Bash` call.
 
 ## 6. Allocation
 
@@ -2757,6 +2822,13 @@ per connection. Deliberately boring — this is a hot path.
 {"v":1,"op":"acquire","principal":{"user":"peter","team":null},
  "session":"abc123","tool_use_id":"toolu_01...","depth":0,"wait_ms":20000,"tool":"Bash",
  "kind":"build","class":"medium","slots":1,"caller":"aca0c17642a96d305"}
+// -> acquire for a build, with the prompt it was made under (GOV-B94, §5.6h). `prompt_id` is
+//    the PreToolUse payload's, kept on the lease so an Interrupt for a hand decline can release
+//    the main-thread builds of that prompt. Sent only on a build. Additive: an older daemon
+//    ignores it; a daemon reading an older gate gets "" and leaves that lease to the reaper.
+{"v":1,"op":"acquire","principal":{"user":"peter","team":null},
+ "session":"abc123","tool_use_id":"toolu_01...","depth":0,"wait_ms":20000,"tool":"Bash",
+ "kind":"build","class":"medium","slots":1,"prompt_id":"c123b215-d6c3-455f-9ba9-61ee2616d1bb"}
 // <- granted
 {"v":1,"ok":true,"lease":"L-0d41","budget":6,"in_use":4,"share":2,"source":"local"}
 // <- waiting (GOV-08: interim, sent immediately when the daemon parks the request;
@@ -2829,6 +2901,17 @@ per connection. Deliberately boring — this is a hot path.
 //    <task-notification>. `ended` is every <tool-use-id> in it; each is released exactly as
 //    finish would. A list because one prompt may carry more than one notification.
 {"v":1,"op":"settle","session":"abc123","hook_event":"UserPromptSubmit","ended":["toolu_01..."]}
+// -> refused (GOV-B94, §5.6h). Sent by `refused` on PermissionDenied, PostToolBatch and
+//    Interrupt. `hook_event` names which, from a closed set, and is logged as the release's
+//    `by=`. `refused` is the tool_use_ids of the Bash calls the event names (one for
+//    PermissionDenied, up to 32 for a batch); each one's build lease is released only while it
+//    is still in the foreground, never once `background` has marked it. `prompt_id` is sent by
+//    Interrupt only, and releases the main-thread foreground build leases the gate took under
+//    it. `refused` and `prompt_id` are new keys, checked against every other message on this
+//    connection. An older daemon answers "unknown_op", and the reaper releases from the
+//    transcript as before.
+{"v":1,"op":"refused","session":"abc123","hook_event":"PostToolBatch","refused":["toolu_01..."]}
+{"v":1,"op":"refused","session":"abc123","hook_event":"Interrupt","prompt_id":"c123b215-d6c3-455f-9ba9-61ee2616d1bb"}
 // -> session
 {"v":1,"op":"session","action":"start","session":"abc123","pid":48001,"weight":1}
 // -> status (statusline, doctor, /governor). `client` (GOV-B49) is "statusline", "doctor" or
@@ -3132,7 +3215,7 @@ claude-governor/                  the repo
 
 ~/.claude/skills/build-governor/ the installed plugin, written by `governor install`
 ├── .claude-plugin/plugin.json    name, version, description
-├── hooks/hooks.json              the eight hooks in section 4.1
+├── hooks/hooks.json              the eleven hooks in section 4.1
 ├── .mcp.json                     the advisory server in section 8
 ├── skills/heavy-build/SKILL.md   the bundled skill (section 8)
 ├── commands/governor.md          the slash command (section 9.1)
@@ -3611,9 +3694,13 @@ Named so they are not mistaken for settled:
 - A subagent's `meta.json` for a **nested** subagent (`spawnDepth` 2 or more), and for one
   resumed with `SendMessage` (hook-surface.md §27.4). All 370 on this machine are depth 1.
   `Working` reads "not found" as "not working", so the cost of being wrong is today's TTL.
-- Whether `PermissionDenied`, `Interrupt` and `PostToolBatch` fire for a call refused **inside a
-  subagent**, and with which `agent_id` (`hook-surface.md` §33.6). Six of the eight classifier
-  denials of §5.6h were in subagents; every call GOV-B92 measured was the main thread's.
+- Whether `PermissionDenied` fires for an auto-mode classifier denial **inside a subagent**
+  (`hook-surface.md` §33.7, eleven tries, not provoked: the subagent model skips the step before
+  the classifier is asked, or the classifier allows it). A deny rule, `dontAsk` and a hand
+  decline inside a subagent were measured for GOV-B94: each fires `PostToolBatch` from the
+  subagent, carrying its `agent_id`, and nothing else; §5.6h releases on that, so this question
+  no longer decides anything. Also open: a hand decline inside a **foreground** subagent (only a
+  background one was measured).
 - Linux: every measurement above is macOS. Re-run the probe on Linux before trusting §10 there.
 
 **No longer on this list, measured 2026-12-11 on 2.1.345 (headless and interactive) for
@@ -4258,7 +4345,7 @@ Uninstall is only verifiable if this list is exhaustive, so it is normative.
 | Path | Written by | Removed by |
 |---|---|---|
 | `~/.claude/skills/build-governor/.claude-plugin/plugin.json` | install | uninstall |
-| `~/.claude/skills/build-governor/hooks/hooks.json` (the eight hooks) | install | uninstall |
+| `~/.claude/skills/build-governor/hooks/hooks.json` (the eleven hooks, GOV-B94 adding `PermissionDenied`, `PostToolBatch` and `Interrupt`) | install | uninstall |
 | `~/.claude/skills/build-governor/.mcp.json` (the advisory server, section 8) | install | uninstall |
 | `~/.claude/skills/build-governor/commands/governor.md` (the slash command, section 9.1) | install | uninstall |
 | `~/.claude/skills/build-governor/skills/heavy-build/SKILL.md` (the advice's detail, section 8) | install | uninstall |
