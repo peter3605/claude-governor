@@ -60,6 +60,37 @@ releases keep the two-step sentence, which is what those releases needed.
 Releases are fixed by a new patch version and never by moving a tag. [0.1.1](#011---2026-10-29)
 is the first example.
 
+## [0.1.22] - 2026-12-21
+
+Protocol and config schema are unchanged (`protocol 1`, `config schema 1`). **This release adds
+three hooks** to the plugin: `PermissionDenied`, `PostToolBatch` and `Interrupt`. Upgrading takes
+the usual step: rerun the install one-liner, or run `brew upgrade governor` and then
+`governor upgrade`. Claude Code sessions that are already open stay governed as they were, but
+they load hooks only when they start, so restart them when convenient to get the first change
+below. `governor doctor` lists the sessions that still need it.
+
+### Changed
+
+- **A build that is refused permission gives its slot back at once.**
+  0.1.21 found refusals by reading the session's transcript every two seconds and matching the
+  wording, so a refusal worded in a way it did not know still held a slot for five minutes. The
+  governor now also listens for the events Claude Code sends after a refusal: auto mode's
+  classifier, a deny rule, or a prompt you decline. In a subagent, a deny rule and a declined
+  prompt are covered the same way. In a live test the slot came back in 26 ms. The transcript
+  check stays as a fallback for the rest. The new
+  `PostToolBatch` hook runs once after each batch of tool calls and took about 7 ms each time on
+  an M1 MacBook Air. It never blocks or answers a permission prompt. Claude Code before 2.1.335
+  does not know the `Interrupt` event: it skips that one hook and runs the rest.
+  ([#172](https://github.com/peter3605/claude-governor/pull/172))
+- **The trace sampler keeps its last seven days.** This matters only if you ran
+  `governor trace install`. The sampler fills the 16 MiB trace log in about ten hours, so
+  anything older than a day was gone. It now keeps seven days beside the log, compressed, as
+  `samples.week-<date>.jsonl.gz`: usually up to about 60 MB, and never more than 128 MiB.
+  `governor doctor` shows the total and `governor uninstall --purge` removes them. A sampler that
+  is already running is still the old one: `governor doctor` names its process id and how to
+  replace it. Without the sampler, the log keeps its old limit of about 32 MiB.
+  ([#175](https://github.com/peter3605/claude-governor/pull/175))
+
 ## [0.1.21] - 2026-12-10
 
 Protocol and config schema are unchanged (`protocol 1`, `config schema 1`), and no hook is
