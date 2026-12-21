@@ -942,3 +942,24 @@ the lock.
 **The target was changed after the result.** GOV-B82 asked for under 10 ms in every window. On
 2026-12-21 Peter accepted the miss, and the story's target now covers windows without a wake.
 The lock target stood in for acquire's latency, which is well inside its own limit.
+
+### Status after the cached snapshot, the week re-measured (GOV-B83)
+
+**The week.** 2026-12-09T21:55:22Z to 12-16T21:55:22Z, starting when the 0.1.18 daemon did.
+0.1.21 replaced it at 12-10 21:34 EST and carries the change. The trace for this week was gone
+too, so the figures come from daemon.log directly, and the worst p99 is taken over every window,
+which can only overstate the loaded one.
+
+| Status | GOV-B67's week | This week | Limit |
+|---|---:|---:|---:|
+| replies | 304,221 | 112,355 | |
+| p50, ms | 1.05 | 0.23 | |
+| typical-window p99, ms | 4.19 | 0.92 | 2 |
+| worst-window p99, ms | 267.19 | 12.25 | 50 |
+| max, ms | 634.66 | 147.71 | |
+| replies undelivered | 336 | 28 | below 336 |
+
+All three limits are met. There were 63% fewer replies this week, so the undelivered count is
+not like for like, but the rate fell as well: from about 1.1 per thousand replies to 0.25.
+The worst window (12-14 23:04 EST) is the wake that also produced GOV-B82's worst lock wait.
+Its time went to `read` (12.10 ms), not to the handler (`dispatch` 2.93 ms).
