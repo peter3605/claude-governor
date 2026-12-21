@@ -11,13 +11,13 @@ import (
 // The bound (GOV-B26).
 //
 // The log was append-only with no bound at all, and on the machine that dogfoods this repo it
-// reached 699,334,271 bytes in six weeks: a 1 Hz sampler writing ~190-byte records, about
-// 16 MB a day, which is exactly what an unbounded append-only log does. It was found only by
+// reached 699,334,271 bytes in six weeks: a 1 Hz sampler writing a record a second, which is exactly what an unbounded append-only log does. It was found only by
 // listing the state directory after an uninstall.
 //
 // THE RULE: when the live file reaches MaxBytes, it is renamed to samples.jsonl.1, replacing
 // any previous .1, and the next record starts a fresh file. One generation is kept, so the log
-// never occupies more than about 2 x MaxBytes on disk.
+// never occupies more than about 2 x MaxBytes on disk. The one exception is a machine running
+// the 1 Hz sampler, which also keeps its own last seven days under a separate cap (keep.go).
 //
 // WHY 16 MiB. The two writers differ by three orders of magnitude, and the number is chosen
 // against both:
@@ -27,10 +27,10 @@ import (
 //     19 hours, 2026-11-02). 16 MiB is about a year of them in the live file and another year
 //     in .1, which covers any analysis window this project has ever scored (GOV-17's are
 //     weeks) and the 20 decisions `doctor --report` prints with enormous room.
-//   - The Phase 0 sampler, present only after `governor trace install`, writes ~16 MB a day,
-//     so 16 MiB is about a day of it live and a day in .1. Phase 0 closed on 2026-09-12;
-//     someone re-running it on purpose to collect more than two days should copy the file
-//     out, and that is stated in the guide rather than defaulted for everyone.
+//   - The Phase 0 sampler, present only after `governor trace install`, writes 556 bytes a
+//     second (measured 2026-12-21, 30,152 records), about 48 MB for a day awake, so 16 MiB is
+//     8 to 10 hours of it. That is too short to analyse anything, and raising the bound for
+//     everyone would be the wrong fix, so the sampler keeps its own week (keep.go).
 //
 // 32 MiB as a worst case is three times the binary itself and under a twentieth of what one
 // machine actually accumulated. Less would start rotating build history away within months.
@@ -47,6 +47,16 @@ var MaxBytes int64 = 16 << 20
 // is renamed aside under its own name and never touched again. Deleting it is the user's
 // call, `governor doctor` names it, and `uninstall --purge` removes it with the rest.
 const preBoundFactor = 2
+
+// rotateGrace is how old .1 must be before a rotation may replace it.
+//
+// The sampler links each generation aside within about a second of it appearing (keep.go), and
+// this is what guarantees it that second: two rotations close together would otherwise replace
+// the first generation before anything had linked it. Until it passes, the live file simply
+// runs over the bound and the next write tries again. A stock install cannot notice, because it
+// takes about a year to fill a generation, and it is a time rather than a "sampler present"
+// test because the rotator is usually the gate, which should not have to find that out.
+var rotateGrace = time.Minute
 
 // RotatedSuffix is appended to the log's name for the one kept generation.
 const RotatedSuffix = ".1"
@@ -70,7 +80,8 @@ type LogFile struct {
 }
 
 // Files lists every file of the trace log that exists: the live file, the rotated
-// generation, and any file set aside from before the bound, in that order.
+// generation, any file set aside from before the bound, and the sampler's kept generations
+// (keep.go), in that order.
 //
 // It is what doctor reports and what the guide points at. A missing file is simply absent
 // from the list; only a failure to resolve the state directory is an error.
@@ -91,6 +102,9 @@ func Files() ([]LogFile, error) {
 			continue
 		}
 		out = append(out, LogFile{Path: p, Size: fi.Size()})
+	}
+	for _, f := range weekFiles(filepath.Dir(live)) {
+		out = append(out, f.LogFile)
 	}
 	return out, nil
 }
@@ -140,6 +154,12 @@ func rotateIfFull(f *os.File, path string) {
 		if _, err := os.Lstat(dst); err == nil {
 			// Never replace one set-aside file with another. Two in the same second would
 			// need two pre-bound binaries racing, and keeping the first is the safe answer.
+			return
+		}
+	} else if old, err := os.Stat(dst); err == nil {
+		// A time in the future is a clock that moved, not a new file, and must not stop
+		// rotation until the clock catches up.
+		if age := time.Since(old.ModTime()); age >= 0 && age < rotateGrace {
 			return
 		}
 	}

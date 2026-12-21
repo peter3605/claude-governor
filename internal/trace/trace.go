@@ -13,7 +13,8 @@
 //
 // The log is newline-delimited JSON at ${GOVERNOR_STATE_DIR}/samples.jsonl, defaulting to
 // ~/.claude/governor/samples.jsonl, and it is BOUNDED (GOV-B26, rotate.go): at MaxBytes it is
-// renamed to samples.jsonl.1 and a fresh file begins. Several processes append to it
+// renamed to samples.jsonl.1 and a fresh file begins. While the sampler runs it also keeps its
+// own last seven days of those, compressed (GOV-B95, keep.go). Several processes append to it
 // concurrently — the gate on every gated command, and with Phase 0 installed the sampler and a
 // hook process per subagent event. Each record is therefore marshalled whole and handed to a
 // single Write on a file opened O_APPEND, which is the standard multiple-appender arrangement —

@@ -288,6 +288,17 @@ func runTraceSample(stderr io.Writer) int {
 	}
 	defer w.Close()
 
+	// The sampler is what outruns the log's one-generation bound, so it is what keeps its own
+	// week of it, here and never on the gate's path (GOV-B95).
+	keeper, err := trace.NewKeeper(func(err error) {
+		fmt.Fprintf(stderr, "governor trace sample: keep: %v\n", err)
+	})
+	if err != nil {
+		fmt.Fprintf(stderr, "governor trace sample: keep: %v\n", err)
+		return 0
+	}
+	defer keeper.Close()
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -360,6 +371,7 @@ func runTraceSample(stderr io.Writer) int {
 		if err := w.Write(rec); err != nil {
 			fmt.Fprintf(stderr, "governor trace sample: write: %v\n", err)
 		}
+		keeper.Tick()
 	}
 }
 

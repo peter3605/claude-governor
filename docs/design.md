@@ -3229,7 +3229,9 @@ state  → ~/.claude/governor/      sock, daemon.pid, daemon.log, daemon.log.1, 
                                   upgrade-source.json, upgrade-source.json.*,
                                   config.json, baseline.json, baseline.json.tmp,
                                   samples.jsonl, samples.jsonl.1,
-                                  samples.pre-bound-<ts>.jsonl, sampler.lock, sampler.log
+                                  samples.pre-bound-<ts>.jsonl, samples.week-<ts>.jsonl.gz,
+                                  samples.week-<ts>.jsonl, samples.week.link, samples.week.tmp,
+                                  sampler.lock, sampler.log
 config → the state directory's config.json, always (GOV-44; §13.3a)
 ```
 
@@ -3304,11 +3306,33 @@ to `samples.jsonl`.
 record for every gated command, so every install writes to it whether or not `trace` was ever
 installed, and `doctor --report` reads it back. It is **bounded**: when the live file reaches
 16 MiB (`trace.MaxBytes`) it is renamed to `samples.jsonl.1`, replacing the previous one, so
-the log never takes more than about 32 MiB. The number was chosen against both writers. Build
+on a stock install the log never takes more than about 32 MiB. The number was chosen against both writers. Build
 records arrive at about 50 KB a day on a heavily used machine, so each file holds about a year
-of them. The Phase 0 sampler writes about 16 MB a day, so each file holds about a day of it;
-anyone re-running Phase 0 for longer should copy the file out as it goes. Before the bound one
-machine reached 699 MB in six weeks. Three details are decisions:
+of them. The Phase 0 sampler writes 556 bytes a second (30,152 records in 16,777,218 bytes,
+2026-12-21), about 48 MB for a day awake, so a file holds 8 to 10 hours of it, and the sampler
+keeps its own week, below. Before the bound one machine reached 699 MB in six weeks.
+
+**While the sampler runs, it keeps its last seven days (GOV-B95).** Ten hours was too short for
+anything measured over a week, and three analyses lost their trace to rotation. Raising the
+bound would have charged every install for one instrument, so the sampler does it instead
+(`internal/trace/keep.go`). It hard-links each new `samples.jsonl.1` to
+`samples.week-<ts>.jsonl`, where `<ts>` is the time of the last record in it, and compresses
+that to `.jsonl.gz` in the background. It removes a kept file once its newest record is over
+seven days old (`trace.KeepFor`), checking at each rotation and every hour. **The bound is
+128 MiB for the kept files together** (`trace.KeepMaxBytes`): past it the oldest go first,
+whatever their age. A generation compresses from 16.8 MB to 3.0 MB, so the fullest possible
+week is about 60 MB and the cap is a backstop. With the sampler gone, nothing adds to the kept
+files and nothing removes them: they stay until `uninstall --purge` or a person deletes them.
+
+- **None of it is on the gate's path.** The gate never links, compresses or lists anything.
+- **A rotation never replaces a `.1` written to in the last minute** (`rotateGrace`). Otherwise
+  two rotations close together would drop a generation the sampler had not linked yet. The live
+  file runs over the bound until the minute has passed, and the next write tries again. This
+  costs the gate one `stat`, and only when the log is full.
+- **A killed sampler loses nothing it had linked.** The plain file is readable as it is, and the
+  next sampler compresses it.
+
+Three details of the rotation itself are decisions:
 
 - **The check costs one `fstat` on a descriptor already open, after the write.** On the gate
   that is after the decision is on stdout, so buildlog.go's ordering argument stands, and
@@ -4378,6 +4402,10 @@ Uninstall is only verifiable if this list is exhaustive, so it is normative.
 | `~/.claude/governor/samples.jsonl` | the gate, one `build` record per gated command (§8); `trace agent` and `trace sample` too while Phase 0 is installed | uninstall `--purge` only — plain uninstall keeps it and names it with its size, see below |
 | `~/.claude/governor/samples.jsonl.1` | rotation of the file above at 16 MiB (GOV-B26) | uninstall `--purge` only |
 | `~/.claude/governor/samples.pre-bound-<ts>.jsonl` | rotation, setting aside a log written before the bound existed (GOV-B26) | uninstall `--purge` only |
+| `~/.claude/governor/samples.week-<ts>.jsonl.gz` | `trace sample` only, never a stock install: the sampler's last seven days, at most 128 MiB together (GOV-B95) | `trace sample`, at seven days or past the cap; uninstall `--purge` |
+| `~/.claude/governor/samples.week-<ts>.jsonl` | `trace sample`: the same file until it is compressed, normally under a second | `trace sample`, once compressed; uninstall `--purge` |
+| `~/.claude/governor/samples.week.link` | `trace sample`, staging the row above (a fixed name, for `surface.json.tmp`'s reason) | `trace sample`; uninstall `--purge` |
+| `~/.claude/governor/samples.week.tmp` | `trace sample`, staging the compressed file (a fixed name, for the same reason) | `trace sample`; uninstall `--purge` |
 | `~/.claude/governor/` | daemon (`transport.Listen`) | uninstall, only once it is empty; `--purge` regardless |
 | `~/.claude/plugins/data/build-governor-skills-dir/` (`${CLAUDE_PLUGIN_DATA}`: the onboarding marker) | Claude Code creates it; the governor writes `onboarded`. Builds before GOV-44 could resolve `config.json` here, though no writer of it ran in a plugin context | uninstall `--purge` only |
 | `~/.claude/plugins/data/build-governor-claude-governor/` (`${CLAUDE_PLUGIN_DATA}` when the plugin loaded through the marketplace entry) | Claude Code creates it; the governor writes `onboarded`; on the plugin-only route the shim writes the five rows below | `claude plugin uninstall` (unless `--keep-data`); uninstall `--purge` |
@@ -4658,7 +4686,7 @@ listed is a path uninstall silently stops covering. All of them go when Phase 1 
 |---|---|---|
 | `~/.claude/settings.json` (five `trace` hooks) | `trace install`, merged after backup | `trace uninstall`, surgically |
 | `~/.claude/settings.json.governor-trace-backup-<ts>` | `trace install` | `trace uninstall` |
-| `~/.claude/governor/samples.jsonl` (and its rotated `.1`) | `trace agent`, `trace sample` — and the gate, so it is in the main table above too | `uninstall --purge`, or by hand; `trace uninstall` leaves it (GOV-B26) |
+| `~/.claude/governor/samples.jsonl` (its rotated `.1`, and the sampler's `samples.week*` files) | `trace agent`, `trace sample` — and the gate, so it is in the main table above too | `uninstall --purge`, or by hand; `trace uninstall` leaves it (GOV-B26) |
 | `~/.claude/governor/sampler.lock` | `trace sample` | by hand |
 | `~/.claude/governor/sampler.log` | `trace sample` | by hand |
 | `bin/governor` in the repo, staged by hand in Phase 0 | by hand | by hand — GOV-21's `governor install` supersedes it, and installs into the plugin instead |

@@ -472,8 +472,10 @@ if you did not start them on purpose.
 The governor keeps a log of every gated build at `~/.claude/governor/samples.jsonl`. It is what
 `doctor --report` reads, and what the Phase 0 sampler writes to if you installed it with
 `governor trace install`. The log rotates at 16 MiB and keeps one older file,
-`samples.jsonl.1`, so it never takes more than about 32 MiB, and `doctor`'s **`tracelog`**
-check shows both files with their sizes on every run. It warns only about a file over 32 MiB.
+`samples.jsonl.1`, so it never takes more than about 32 MiB. If you installed the sampler, it
+also keeps its own last seven days as `samples.week-<date>.jsonl.gz`, usually up to about 60 MB
+and never more than 128 MiB. `doctor`'s **`tracelog`** check shows all of these with their sizes
+on every run. It warns only about a file over 32 MiB.
 No current build writes one: it is a log from before the bound existed, set aside as
 `samples.pre-bound-<date>.jsonl` the first time a bounded binary wrote to it. Nothing depends
 on it. Keep it, compress it or delete it, as you like. `governor uninstall --purge` removes it
@@ -520,7 +522,7 @@ Whichever route you installed by, `governor uninstall` removes what `governor in
 the plugin tree, the `statusLine` it merged into `~/.claude/settings.json` (your previous value,
 wrapped or replaced, is restored byte for byte), the daemon and its socket. `--purge` also removes the calibrated
 config, the first-run marker and the trace log (`samples.jsonl` and its rotated siblings, at
-most about 32 MiB), which are otherwise kept. A plain uninstall names the trace log files it
+most about 32 MiB, plus up to 128 MiB if you ran the trace sampler), which are otherwise kept. A plain uninstall names the trace log files it
 kept and their sizes. The full list of
 paths is normative in [§13.3](design.md#133-what-touches-the-users-machine).
 

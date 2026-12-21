@@ -911,8 +911,8 @@ promptly. What is slow is the work it does while holding a lock.
 0.1.18 replaced it at 12-09 16:55 EST and 0.1.21 at 12-10 21:34 EST; both carry the fix.
 
 **No trace this time.** `samples.jsonl` keeps one rotated generation, and by 12-21, when this
-was measured, its oldest sample was from 12-20. `tools/latencyweek` refuses a range with no
-trace, so these figures come from the same `latency` lines in daemon.log, read directly.
+was measured, its oldest sample was from 12-20. `tools/latencyweek` refused a range with no
+trace then (GOV-B95 changed both), so these figures come from the same `latency` lines in daemon.log, read directly.
 "Loaded" therefore cannot be judged by traced second. Acquire is judged over every window
 instead, which can only overstate the loaded figure.
 
