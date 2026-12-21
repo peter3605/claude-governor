@@ -12,11 +12,17 @@
 //   - daemon.log's timestamped `run-queue threshold X` lines, which say what the cut was at
 //     each moment, because calibration moves it;
 //
-//   - samples.jsonl and its rotations (plain or gzipped, in any order), the 1 Hz trace.
+//   - samples.jsonl, its rotation and the sampler's kept week (plain or gzipped, in any
+//     order), the 1 Hz trace.
 //
 //     go run ./tools/latencyweek -log ~/.claude/governor/daemon.log \
 //     -from 2026-12-01T02:43:43Z -to 2026-12-08T02:43:43Z \
-//     ~/governor-b63-archive/samples-*.jsonl.gz ~/.claude/governor/samples.jsonl*
+//     ~/.claude/governor/samples.week-* ~/.claude/governor/samples.jsonl{,.1}
+//
+// The trace is optional (GOV-B95). It is kept for seven days and daemon.log for much longer, so
+// a week read late may have none. Every op and lock is still reported then; what cannot be said
+// is which windows were loaded by the trace, so acquire is judged over all of them, which can
+// only overstate the loaded figure.
 //
 // WHAT A WEEK'S PERCENTILE IS HERE. The daemon writes p50/p99/max per ten-minute window, not
 // raw samples, so a week's p99 cannot be recomputed exactly. The tool reports, for each op,
@@ -364,9 +370,15 @@ func (r report) write(w io.Writer) {
 			in++
 		}
 	}
+	traced := in > 0
 	span := r.to.Sub(r.from).Seconds()
-	fmt.Fprintf(w, "trace: %d seconds sampled of %.0f in the range (%.1f%%; the rest is the machine asleep or off)\n",
-		in, span, 100*float64(in)/span)
+	if traced {
+		fmt.Fprintf(w, "trace: %d seconds sampled of %.0f in the range (%.1f%%; the rest is the machine asleep or off)\n",
+			in, span, 100*float64(in)/span)
+	} else {
+		fmt.Fprintln(w, "trace: no samples in the range, so loaded-by-trace is unavailable; "+
+			"everything below is from daemon.log alone")
+	}
 	fmt.Fprintf(w, "cuts in force:")
 	for _, c := range r.cuts {
 		if !c.At.After(r.to) {
@@ -418,10 +430,14 @@ func (r report) write(w io.Writer) {
 			loadedNoBusy++
 		}
 	}
-	fmt.Fprintf(w, "windows: %d with traffic, %d op lines, %d without any traced second\n", len(ends), len(r.ops), untraced)
-	fmt.Fprintf(w, "label vs trace: %d busy lines, %d of them in a window with no traced second above the cut; "+
-		"%d windows traced >=%.0f%% loaded, %d of them with no busy line\n",
-		busyLines, busyNoTrace, tracedLoaded, 100*r.loaded, loadedNoBusy)
+	if traced {
+		fmt.Fprintf(w, "windows: %d with traffic, %d op lines, %d without any traced second\n", len(ends), len(r.ops), untraced)
+		fmt.Fprintf(w, "label vs trace: %d busy lines, %d of them in a window with no traced second above the cut; "+
+			"%d windows traced >=%.0f%% loaded, %d of them with no busy line\n",
+			busyLines, busyNoTrace, tracedLoaded, 100*r.loaded, loadedNoBusy)
+	} else {
+		fmt.Fprintf(w, "windows: %d with traffic, %d op lines, %d of them labelled busy\n", len(ends), len(r.ops), busyLines)
+	}
 
 	byOp := map[string][]opLine{}
 	var names []string
@@ -555,39 +571,48 @@ func (r report) write(w io.Writer) {
 			covered++
 		}
 		t := tw[l.End]
-		fmt.Fprintf(w, "  %s %-4s n=%-4d dispatch p99/max=%7.2f/%7.2f  lock %-8s max=%7.2f  rq max %.2f cut %.2f (%.0f%% above)\n",
-			l.End.UTC().Format("01-02T15:04Z"), l.Load, l.N, d.P99, d.Max, ln, lw, t.MaxRQ, t.Cut, 100*t.Frac())
+		fmt.Fprintf(w, "  %s %-4s n=%-4d dispatch p99/max=%7.2f/%7.2f  lock %-8s max=%7.2f",
+			l.End.UTC().Format("01-02T15:04Z"), l.Load, l.N, d.P99, d.Max, ln, lw)
+		if t.Seconds > 0 {
+			fmt.Fprintf(w, "  rq max %.2f cut %.2f (%.0f%% above)", t.MaxRQ, t.Cut, 100*t.Frac())
+		}
+		fmt.Fprintln(w)
 	}
 	fmt.Fprintf(w, "  %d of %d slow status windows have a lock wait at least half the slowest dispatch\n", covered, slowN)
 
 	// Clause 4. acquire is the op the gate is blocked on. Loaded is the widest reading: the
 	// daemon's label, or any traced second above the cut in the window, so that an acquire the
-	// label called calm in a window that was not is still judged as loaded.
+	// label called calm in a window that was not is still judged as loaded. With no trace that
+	// second half is missing, and the label alone could understate, so every window is judged.
+	selection := "acquire while loaded (label busy, or any traced second above the cut)"
+	if !traced {
+		selection = "acquire over ALL windows (no trace: an upper bound on loaded acquire)"
+	}
 	var busyAcq []opLine
 	for _, l := range byOp["acquire"] {
-		if l.Load == "busy" || tw[l.End].Above > 0 {
+		if !traced || l.Load == "busy" || tw[l.End].Above > 0 {
 			busyAcq = append(busyAcq, l)
 		}
 	}
-	fmt.Fprintf(w, "\n%s\n", gateVerdict(summarise(busyAcq), byOp["acquire"], r.gate, r.margin))
+	fmt.Fprintf(w, "\n%s\n", gateVerdict(selection, summarise(busyAcq), byOp["acquire"], r.gate, r.margin))
 }
 
-// gateVerdict is clause 4's reading: loaded acquire's worst-window p99 against the deadline
-// less the headroom, and, separately, any acquire at all that reached the deadline itself.
+// gateVerdict is clause 4's reading: the judged windows' worst acquire p99 against the deadline
+// less the headroom, with selection saying which windows those are, and, separately, any acquire at all that reached the deadline itself.
 // The second is not the clause's test, but an exchange that long is one the gate gave up on
 // and let through ungoverned, and the line says so rather than leaving it to a reader.
 //
 // A window's line gives only its max, so what is counted is windows holding at least one such
 // acquire: a lower bound on how many there were.
-func gateVerdict(loaded summary, all []opLine, gate, margin float64) string {
+func gateVerdict(selection string, judged summary, all []opLine, gate, margin float64) string {
 	limit := gate - margin
 	verdict := "inside"
-	if loaded.WorstP99 > limit {
+	if judged.WorstP99 > limit {
 		verdict = "OUTSIDE"
 	}
-	s := fmt.Sprintf("gate: acquire while loaded (label busy, or any traced second above the cut): %d windows, n=%d, "+
+	s := fmt.Sprintf("gate: %s: %d windows, n=%d, "+
 		"worst p99 %.2f ms; limit %.0f ms (%.0f deadline - %.0f headroom): p99 %s",
-		loaded.Windows, loaded.N, loaded.WorstP99, limit, gate, margin, verdict)
+		selection, judged.Windows, judged.N, judged.WorstP99, limit, gate, margin, verdict)
 	for _, l := range all {
 		if t := l.Phase["total"]; t.Max >= gate {
 			s += fmt.Sprintf("\ngate: but the window ending %s (load=%s, n=%d) held an acquire of %.2f ms, "+
@@ -661,9 +686,6 @@ func run(logPath, fromS, toS string, traces []string, r report, out io.Writer) e
 		r.trace = append(r.trace, s...)
 	}
 	r.trace = dedupe(r.trace)
-	if len(r.trace) == 0 {
-		return errors.New("no trace samples in the range: loaded-by-trace needs samples.jsonl")
-	}
 	r.write(out)
 	return nil
 }

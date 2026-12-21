@@ -934,6 +934,12 @@ func TestPurgeRemovesStateAndPlainUninstallDoesNot(t *testing.T) {
 	for _, name := range traceLog {
 		writeFileT(t, filepath.Join(p.state, name), "{\"sample\":1}\n")
 	}
+	// The sampler's kept week (GOV-B95) is trace log too: kept here, named as one entry, and
+	// gone with --purge below, which asserts the whole directory is.
+	week := []string{"samples.week-20261201T000000.000000000Z.jsonl.gz", "samples.week-20261202T000000.000000000Z.jsonl"}
+	for _, name := range week {
+		writeFileT(t, filepath.Join(p.state, name), "{\"sample\":1}\n")
+	}
 	writeFileT(t, filepath.Join(p.state, "statusline.json"), "{}\n")
 	writeFileT(t, filepath.Join(p.state, onboardMarker), "2026-09-09T00:00:00Z\n")
 	mkdirAll(t, p.data)
@@ -949,6 +955,14 @@ func TestPurgeRemovesStateAndPlainUninstallDoesNot(t *testing.T) {
 		if !strings.Contains(out, name+" (") {
 			t.Errorf("plain uninstall kept %s without saying so:\n%s", name, out)
 		}
+	}
+	for _, name := range week {
+		if _, err := os.Stat(filepath.Join(p.state, name)); err != nil {
+			t.Errorf("plain uninstall removed the sampler's kept %s: %v", name, err)
+		}
+	}
+	if !strings.Contains(out, trace.WeekGlob+" (2 files, ") {
+		t.Errorf("plain uninstall kept the sampler's week without saying so:\n%s", out)
 	}
 	if _, err := os.Stat(filepath.Join(p.state, "statusline.json")); err == nil {
 		t.Error("plain uninstall left the status line cache behind")
@@ -1834,6 +1848,7 @@ func TestSectionThirteenThreeNamesTheTraceLog(t *testing.T) {
 		"| `~/.claude/governor/samples.jsonl` | the gate",
 		"| `~/.claude/governor/samples.jsonl" + trace.RotatedSuffix + "` |",
 		"| `~/.claude/governor/samples.pre-bound-<ts>.jsonl` |",
+		"| `~/.claude/governor/samples.week-<ts>.jsonl.gz` |",
 	} {
 		if !strings.Contains(string(b), row) {
 			t.Errorf("design.md §13.3 has no row starting %q", row)

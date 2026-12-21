@@ -10,12 +10,13 @@ import (
 	"testing"
 )
 
-// boundAt shrinks the bound for one test, so rotation can be exercised in kilobytes.
+// boundAt shrinks the bound for one test, so rotation can be exercised in kilobytes, and drops
+// the grace between rotations, which a test writing that fast would otherwise sit inside.
 func boundAt(t *testing.T, n int64) {
 	t.Helper()
-	old := MaxBytes
-	MaxBytes = n
-	t.Cleanup(func() { MaxBytes = old })
+	old, grace := MaxBytes, rotateGrace
+	MaxBytes, rotateGrace = n, 0
+	t.Cleanup(func() { MaxBytes, rotateGrace = old, grace })
 }
 
 // fixedTS pins the timestamp, so every record a test writes has a known size: RFC3339Nano
@@ -80,7 +81,7 @@ func TestTheLogNeverHoldsMoreThanTwoGenerations(t *testing.T) {
 	rs := recSize(t)
 	boundAt(t, 10*rs)
 
-	for i := 0; i < 200; i++ {
+	for i := 0; i < 200; i++ { // the gate's own path, and no Keeper: a stock install
 		if err := Append(rec(0, i)); err != nil {
 			t.Fatalf("append %d: %v", i, err)
 		}
@@ -95,6 +96,11 @@ func TestTheLogNeverHoldsMoreThanTwoGenerations(t *testing.T) {
 	}
 	if len(files) == 0 || len(files) > 2 {
 		t.Errorf("want the live file and .1 at most, got %+v", files)
+	}
+	// Nothing at all beyond the two, including names Files() might not list: with no sampler,
+	// GOV-B95's kept week must not exist.
+	if entries, _ := os.ReadDir(dir); len(entries) > 2 {
+		t.Errorf("a stock install's state directory holds %v", entries)
 	}
 	if total > 2*MaxBytes {
 		t.Errorf("log occupies %d bytes, over the %d worst case", total, 2*MaxBytes)

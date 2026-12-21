@@ -40,6 +40,8 @@ func (d *diagnosis) checkTraceLog() {
 		return
 	}
 
+	dir := short(filepath.Dir(files[0].Path))
+	files, week := splitWeek(files)
 	var parts, oversize []string
 	for _, f := range files {
 		parts = append(parts, fmt.Sprintf("%s %s", filepath.Base(f.Path), humanBytes(f.Size)))
@@ -47,7 +49,9 @@ func (d *diagnosis) checkTraceLog() {
 			oversize = append(oversize, f.Path)
 		}
 	}
-	dir := short(filepath.Dir(files[0].Path))
+	if week.n > 0 {
+		parts = append(parts, fmt.Sprintf("the sampler's last 7 days in %d files %s", week.n, humanBytes(week.size)))
+	}
 	if len(oversize) == 0 {
 		d.add("tracelog", pass,
 			fmt.Sprintf("%s in %s, rotating at %s with one older file kept",
@@ -68,11 +72,38 @@ func keptTraceLog() string {
 	if err != nil {
 		return ""
 	}
-	parts := make([]string, 0, len(files))
+	files, week := splitWeek(files)
+	parts := make([]string, 0, len(files)+1)
 	for _, f := range files {
 		parts = append(parts, fmt.Sprintf("%s (%s)", short(f.Path), humanBytes(f.Size)))
 	}
+	if week.n > 0 {
+		parts = append(parts, fmt.Sprintf("%s (%d files, %s)",
+			short(filepath.Join(week.dir, trace.WeekGlob)), week.n, humanBytes(week.size)))
+	}
 	return strings.Join(parts, ", ")
+}
+
+// weekTotal is the sampler's kept generations (GOV-B95) as one entry.
+type weekTotal struct {
+	dir  string
+	n    int
+	size int64
+}
+
+// splitWeek takes the sampler's kept generations out of files and totals them. A full week is
+// some twenty files, and naming each would bury the rest of the line.
+func splitWeek(files []trace.LogFile) (rest []trace.LogFile, week weekTotal) {
+	for _, f := range files {
+		if ok, _ := filepath.Match(trace.WeekGlob, filepath.Base(f.Path)); ok {
+			week.dir = filepath.Dir(f.Path)
+			week.n++
+			week.size += f.Size
+			continue
+		}
+		rest = append(rest, f)
+	}
+	return rest, week
 }
 
 // humanBytes renders a size the way a person reads a directory listing.

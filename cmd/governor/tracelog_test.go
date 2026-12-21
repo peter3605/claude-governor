@@ -37,6 +37,14 @@ func TestDoctorNamesTheTraceLogAndItsSize(t *testing.T) {
 			t.Errorf("detail %q is missing %q", f.detail, want)
 		}
 	}
+
+	// The sampler's kept week is one entry, however many files it is.
+	writeFile(t, filepath.Join(dir, "samples.week-20261201T000000.000000000Z.jsonl.gz"), strings.Repeat("x", 1024))
+	writeFile(t, filepath.Join(dir, "samples.week-20261202T000000.000000000Z.jsonl.gz"), strings.Repeat("x", 1024))
+	f = traceLogFinding(t)
+	if f.state != pass || !strings.Contains(f.detail, "the sampler's last 7 days in 2 files 2 KiB") {
+		t.Errorf("with a kept week: %s %q", f.state.label(), f.detail)
+	}
 }
 
 // A file no bounded binary could have written is a warn that names it, and never a failure.
