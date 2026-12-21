@@ -904,3 +904,41 @@ to its own stderr, so whether it gave up cannot be confirmed from the log.
 
 Raising the daemon's QoS class was not needed. `sched` shows the daemon is scheduled
 promptly. What is slow is the work it does while holding a lock.
+
+### After the reaper fix, the week re-measured (GOV-B82)
+
+**The week.** 2026-12-09T05:59:17Z to 12-16T05:59:17Z, starting when the 0.1.17 daemon did.
+0.1.18 replaced it at 12-09 16:55 EST and 0.1.21 at 12-10 21:34 EST; both carry the fix.
+
+**No trace this time.** `samples.jsonl` keeps one rotated generation, and by 12-21, when this
+was measured, its oldest sample was from 12-20. `tools/latencyweek` refuses a range with no
+trace, so these figures come from the same `latency` lines in daemon.log, read directly.
+"Loaded" therefore cannot be judged by traced second. Acquire is judged over every window
+instead, which can only overstate the loaded figure.
+
+| | GOV-B67's week | This week | Limit | |
+|---|---:|---:|---:|---|
+| `lock=lease` contended waits | 126,589 | 5,932 | | |
+| `lock=lease` worst-window p99, ms | 4,791 | **67.62** | 10 | **missed** |
+| acquire worst p99, ms | 114.37 (loaded) | 3.65 (all windows, n=258) | 70 | met |
+
+**The gate's headroom is back.** No acquire in the week took longer than 3.65 ms.
+
+**The lock target was missed in 2 of 271 windows**: 67.62 ms (ending 12-14 23:04 EST) and
+14.67 ms (12-15 18:53 EST). Each contains a wake from sleep with the run queue above the cut:
+79 per core after 4h53m away, and 6.13 after 15 minutes. Taking every window from the fix to
+12-21, and counting one as a wake window if a `machine was away` line falls in its ten minutes:
+
+| Lease-lock windows | no wake: windows / 10 ms or over / worst p99 | wake: windows / 10 ms or over / worst p99 |
+|---|---:|---:|
+| 12-01 to the fix | 690 / 53 / 187.93 ms | 37 / 8 / 4,791 ms |
+| the fix to 12-21 | 383 / 0 / 6.05 ms | 78 / 3 / 67.62 ms |
+
+`Reap` makes no Liveness call under the lock any more, and `table.go` has no other process
+lookup or file read under it. The likely remaining cause is a holder descheduled during a
+short in-memory section just after a wake. That is an inference: the log does not say who held
+the lock.
+
+**The target was changed after the result.** GOV-B82 asked for under 10 ms in every window. On
+2026-12-21 Peter accepted the miss, and the story's target now covers windows without a wake.
+The lock target stood in for acquire's latency, which is well inside its own limit.
